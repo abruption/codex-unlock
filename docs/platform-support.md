@@ -1,8 +1,8 @@
 # Supported platform evidence
 
 The stable `codex-unlock` npm CLI supports macOS and Linux only. It requires
-Node.js 22.23.4+ (22.x) or 24.22.1+ (24.x) and `lsof`; these requirements are unchanged by the
-separate Windows diagnostic prerelease described below. Stable CLI support means that the published
+Node.js 22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x), and `lsof`.
+Stable CLI support means that the published
 CLI can load its native advisory-lock dependency and that CI proves the full
 non-mutating evidence path, including native coordination, against a real lock
 owner. It does not mean that every
@@ -10,14 +10,17 @@ Unix-like platform or architecture is assumed safe.
 
 ## Security baseline
 
-The minimum supported patch releases are Node.js **22.23.4** and **24.22.1**,
-following the [October 21, 2026 security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
-Earlier patches on those lines are no longer supported. Node.js 26 remains
-unsupported. Both patched minimums and the latest releases on each supported
-line are tested; release tooling uses 24.22.1. This metadata change does not
-upgrade an installed Node runtime. Advisory applicability depends on the actual
-API and attacker-controlled inputs; it is not evidence of an exploitable CLI
-path. The native dependency and lock/identity/recovery policy are unchanged.
+The minimum supported versions are **22.23.4** and **24.22.1** from the
+[October 2026 security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases),
+and **26.13.1** from the
+[November 2026 security release](https://nodejs.org/en/blog/release/v26.13.1).
+CI tests the minimum and latest release on each supported line. The automated
+npm release workflow uses Node.js 24.22.1. To receive Node security updates,
+upgrade Node itself.
+
+On Linux, official Node.js 26 binaries link to `libatomic`. If Node reports
+that the library is missing, install it with your distribution's package
+manager. See the [Node.js 26 LTS release notes](https://nodejs.org/en/blog/release/v26.13.0).
 
 ## Verified matrix
 
@@ -25,10 +28,10 @@ The `supported-tests` CI gate requires every combination below to pass:
 
 | Operating system | Architecture | GitHub runner | Node.js |
 |---|---|---|---|
-| Ubuntu 24.04 | x64 | `ubuntu-24.04` | 22.23.4, latest 22.x, 24.22.1, latest 24.x |
-| Ubuntu 24.04 | arm64 | `ubuntu-24.04-arm` | 22.23.4, latest 22.x, 24.22.1, latest 24.x |
-| macOS 15 | x64 | `macos-15-intel` | 22.23.4, latest 22.x, 24.22.1, latest 24.x |
-| macOS 15 | arm64 | `macos-15` | 22.23.4, latest 22.x, 24.22.1, latest 24.x |
+| Ubuntu 24.04 | x64 | `ubuntu-24.04` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
+| Ubuntu 24.04 | arm64 | `ubuntu-24.04-arm` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
+| macOS 15 | x64 | `macos-15-intel` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
+| macOS 15 | arm64 | `macos-15` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
 
 These explicit labels and architectures follow GitHub's
 [hosted-runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
