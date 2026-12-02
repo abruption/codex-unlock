@@ -9,7 +9,7 @@
 [![CI](https://github.com/abruption/codex-unlock/actions/workflows/ci.yml/badge.svg)](https://github.com/abruption/codex-unlock/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![node](https://img.shields.io/node/v/codex-unlock?color=339933&logo=node.js)](https://www.npmjs.com/package/codex-unlock)
-[![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](docs/platform-support.md)
+[![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%28diagnostics%29-lightgrey)](docs/platform-support.md)
 [![license](https://img.shields.io/npm/l/codex-unlock?color=blue)](LICENSE)
 
 **诊断 Codex 原生线程写入锁并协助安全恢复；如果恢复所需证据不足，就不会执行恢复。**
