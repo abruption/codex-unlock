@@ -5,7 +5,9 @@ Set-StrictMode -Version Latest
 $root = $env:CODEX_NPM_SMOKE_ROOT
 $version = $env:CODEX_NPM_SMOKE_VERSION
 $backendVersion = $env:CODEX_NPM_SMOKE_BACKEND
-$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction Stop).Source
+$node = $env:CODEX_NPM_SMOKE_NODE
+$npm = Join-Path (Split-Path -Parent $node) 'npm.cmd'
+if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'Use a Node.js distribution with npm.cmd alongside node.exe' }
 $initialPath = $env:Path
 $cmdHost = Join-Path $env:SystemRoot 'System32/cmd.exe'
 $legacyPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -78,15 +80,15 @@ foreach ($installMode in @('ordinary', 'no scripts')) {
         throw 'Installed executable digest mismatch'
     }
     # Resolve packages the way the POSIX consumer would, without importing the add-on.
-    & node -e 'const r = require("node:module").createRequire(process.argv[1]); const fs = r("fs-ext-extra-prebuilt/package.json"); const nan = r("node:module").createRequire(r.resolve("fs-ext-extra-prebuilt/package.json"))("nan/package.json"); if (fs.version !== process.argv[2] || nan.version !== process.argv[3]) process.exit(1)' (Join-Path $packageRoot 'package.json') $env:CODEX_NPM_SMOKE_NATIVE_VERSION $env:CODEX_NPM_SMOKE_NAN_VERSION
+    & $node -e 'const r = require("node:module").createRequire(process.argv[1]); const fs = r("fs-ext-extra-prebuilt/package.json"); const nan = r("node:module").createRequire(r.resolve("fs-ext-extra-prebuilt/package.json"))("nan/package.json"); if (fs.version !== process.argv[2] || nan.version !== process.argv[3]) process.exit(1)' (Join-Path $packageRoot 'package.json') $env:CODEX_NPM_SMOKE_NATIVE_VERSION $env:CODEX_NPM_SMOKE_NAN_VERSION
     if ($LASTEXITCODE -ne 0) { throw 'Windows install changed the runtime pins' }
     # Check that ordinary npm never needs a source build for this Node ABI.
-    & node -e 'const r = require("node:module").createRequire(process.argv[1]); const p = r("fs-ext-extra-prebuilt/load-prebuilt.js").getPrebuiltPath(); if (!p || !p.name.includes("win32-x64-node-abi" + process.versions.modules)) process.exit(1); if (typeof require(p.path).flock !== "function") process.exit(1)' (Join-Path $packageRoot 'package.json')
+    & $node -e 'const r = require("node:module").createRequire(process.argv[1]); const p = r("fs-ext-extra-prebuilt/load-prebuilt.js").getPrebuiltPath(); if (!p || !p.name.includes("win32-x64-node-abi" + process.versions.modules)) process.exit(1); if (typeof require(p.path).flock !== "function") process.exit(1)' (Join-Path $packageRoot 'package.json')
     if ($LASTEXITCODE -ne 0) { throw 'The exact dependency prebuild did not load for this Node ABI' }
     $env:Path = "$prefix;$initialPath"
     $cmd = Join-Path $prefix 'codex-unlock.cmd'
     $ps1 = Join-Path $prefix 'codex-unlock.ps1'
-    $resolved = (Get-Command codex-unlock -ErrorAction Stop).Path
+    $resolved = (Get-Command codex-unlock -ErrorAction Stop | Select-Object -First 1).Path
     if ($resolved -ne $cmd -and $resolved -ne $ps1) { throw 'Bare CLI did not resolve to the candidate shim' }
     Push-Location -LiteralPath $cmdCwd
     try {

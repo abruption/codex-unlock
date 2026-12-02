@@ -54,6 +54,7 @@ try {
     env: {
       ...packageNpmEnvironment(process.env),
       CODEX_NPM_SMOKE_ROOT: cwd,
+      CODEX_NPM_SMOKE_NODE: process.execPath,
       CODEX_NPM_SMOKE_CONFIG: config,
       CODEX_NPM_SMOKE_GLOBAL_CONFIG: globalConfig,
       CODEX_NPM_SMOKE_REGISTRY: registry.url,
