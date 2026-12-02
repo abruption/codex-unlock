@@ -19,5 +19,5 @@ test("supported Node security minimums match lock metadata and CI", async () => 
   }
   assert.doesNotMatch(ci, /22\.13\.0/);
   const release = await read(".github/workflows/release-please.yml");
-  assert.equal(release.split("node-version: 24.22.1").length - 1, 2);
+  assert.equal(release.split("node-version: 24.22.1").length - 1, 3);
 });

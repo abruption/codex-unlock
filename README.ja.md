@@ -35,7 +35,7 @@ codex-unlock inspect <thread-id>
 
 ## クイックスタート
 
-安定版 npm CLI には macOS または Linux、Node.js **22.23.4 以上（22.x）、24.22.1 以上（24.x）、または 26.13.1 以上（26.x）**、および `lsof` が必要です。
+macOS と Linux で npm CLI を使うには、Node.js **22.23.4 以上（22.x）、24.22.1 以上（24.x）、または 26.13.1 以上（26.x）**と `lsof` が必要です。
 
 `list` と `inspect` は Codex のネイティブロックファイルや会話記録ファイルの内容を変更しませんが、各プローブで Codex の調整ロックを短時間取得します。対話形式でコマンドを実行すると、主な結果を出力した後に `codex-unlock` の更新案内キャッシュを別途更新することがあります。詳しくは[更新の動作](docs/cli-reference.md#updates)を参照してください。
 再検証により、対象ロックを所有しているのが同一ユーザーの Codex プロセス1つだけだと確認できた場合に限り、`unlock` は `SIGTERM` を送ります。
@@ -70,9 +70,9 @@ npm install --global codex-unlock@latest
 
 ## Windows 10 の診断
 
-独立した Windows 診断専用の配布には `windows-v<version>` 形式のタグを使用し、リリース候補（RC）はプレリリースとして表示します。公開状況と ZIP の入手可否は [GitHub Releases](https://github.com/abruption/codex-unlock/releases) で確認してください。単体実行用 ZIP の実行ファイルには Node.js、Rust、`lsof` のインストールは不要です。npm でインストールする CLI は引き続き macOS/Linux 用です。
+対応する x64 版 Node.js を使い、管理者権限のない PowerShell で `npm install --global codex-unlock` を実行します。`codex-unlock capabilities --json` で診断機能を確認できます。PowerShell のポリシーでスクリプトがブロックされた場合は、`npm.cmd install --global codex-unlock` でインストールし、`codex-unlock.cmd` で実行します。[単体実行用 ZIP](https://github.com/abruption/codex-unlock/releases/tag/windows-v0.5.0) は Node.js、Rust、`lsof` なしで実行できます。
 
-対応範囲は **ローカル NTFS 上の Windows 10 x64** です。実際のトークンが Medium 整合性レベル、非昇格、非 AppContainer であることを確認する必要があります。Windows 11 と Windows Server はこの検証範囲に含まれません。セキュリティ製品と Codex の実行モードごとの検証範囲はプラットフォーム案内に記載し、すべての構成を検証済みとはしません。Windows のロック解除・復旧機能はなく、指定した PID はロック保持者を確定する根拠にはなりません。`safeToUnlock` は常に `false` です。[Windows の対応範囲とダウンロード案内](docs/platform-support.md#windows-diagnostic-prerelease)を参照してください。
+npm 版で診断できるのは **ローカル NTFS 上の Windows 10 22H2 x64** です。実際のトークンが Medium 整合性レベル、非昇格、非 AppContainer であることを確認する必要があります。Windows 11 と Windows Server はこの検証範囲に含まれません。セキュリティ製品と Codex の実行モードごとの検証範囲はプラットフォーム案内に記載し、すべての構成を検証済みとはしません。Windows のロック解除・復旧機能はなく、指定した PID はロック保持者を確定する根拠にはなりません。`safeToUnlock` は常に `false` です。[Windows の対応範囲とダウンロード案内](docs/platform-support.md#windows-diagnostic-prerelease)を参照してください。
 
 ## ドキュメント
 

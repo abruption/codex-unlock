@@ -3,9 +3,17 @@ name: Release
 on:
   push:
     branches: [main]
-  # Recovery runs must be dispatched on the existing release tag, so GitHub's
-  # source SHA/ref and the provenance identity genuinely refer to that release.
+  # Preparation and publication dispatches run on the immutable npm release tag.
   workflow_dispatch:
+    inputs:
+      qualified_run_id:
+        description: Successful release candidate run ID (blank builds a candidate)
+        required: false
+        type: string
+      windows_qualified_sha256:
+        description: Exact tarball SHA-256 verified on the qualified Windows 10 Medium host
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -29,7 +37,7 @@ jobs:
 
   build-release:
     needs: [release-please]
-    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || (github.event_name == 'workflow_dispatch' && inputs.qualified_run_id == '' && inputs.windows_qualified_sha256 == '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,7 +52,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.release-please.outputs.tag_name }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
           registry-url: https://registry.npmjs.org
@@ -68,33 +76,82 @@ jobs:
       - run: node scripts/verify-npm-publication.mjs "$(npm root --global)/npm"
       # The smoke creates a runtime-only shrinkwrap and retains the exact
       # verified tarball. No subsequent packing or lifecycle step can alter it.
-      - run: npm run smoke:package -- --release-artifact-directory "$RUNNER_TEMP/release-artifact"
+      - name: Include the qualified Windows backend
+        run: |
+          node scripts/windows-npm-payload.mjs --download "$RUNNER_TEMP/windows.zip"
+          npm run smoke:package -- --windows-zip "$RUNNER_TEMP/windows.zip" --release-artifact-directory "$RUNNER_TEMP/release-artifact"
       - name: Record verified artifact digest
         id: digest
         working-directory: ${{ runner.temp }}/release-artifact
         run: |
           set -- codex-unlock-*.tgz
-          test "$#" -eq 1 && test -f "$1"
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          test "$#" -eq 1
+          test -f "$1"
           printf 'filename=%s\n' "$1" >> "$GITHUB_OUTPUT"
           printf 'sha256=%s\n' "$(sha256sum "$1" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: npm-release
-          path: ${{ runner.temp }}/release-artifact/*.tgz
+          path: ${{ runner.temp }}/release-artifact/${{ steps.digest.outputs.filename }}
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  windows-smoke:
     needs: [build-release]
+    if: ${{ !cancelled() && needs.build-release.result == 'success' }}
+    uses: ./.github/workflows/windows-npm-smoke.yml
+    with:
+      artifact_id: ${{ needs.build-release.outputs.artifact_id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      filename: ${{ needs.build-release.outputs.filename }}
+
+  qualified-artifact:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.qualified_run_id != '' || inputs.windows_qualified_sha256 != '') }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run_id: ${{ steps.candidate.outputs.run_id }}
+      artifact_id: ${{ steps.candidate.outputs.artifact_id }}
+      filename: ${{ steps.candidate.outputs.filename }}
+      sha256: ${{ steps.candidate.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - name: Verify tag and qualified candidate
+        id: candidate
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          QUALIFIED_RUN_ID: ${{ inputs.qualified_run_id }}
+          WINDOWS_QUALIFIED_SHA256: ${{ inputs.windows_qualified_sha256 }}
+        run: |
+          node scripts/verify-release-source.mjs
+          node scripts/verify-qualified-npm-artifact.mjs
+
+  publish:
+    needs: [qualified-artifact]
+    if: ${{ needs.qualified-artifact.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
       # No checkout, project dependency installation, build, or lifecycle hooks
       # run in this job. The npm Trusted Publisher workflow binding is unchanged.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
           registry-url: https://registry.npmjs.org
@@ -102,17 +159,21 @@ jobs:
       - run: npm install --global npm@11.11.0 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build-release.outputs.artifact_id }}
+          artifact-ids: ${{ needs.qualified-artifact.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.qualified-artifact.outputs.run_id }}
           path: ${{ runner.temp }}/npm-release
           merge-multiple: true
       - name: Verify transferred bytes and publish without lifecycle scripts
         working-directory: ${{ runner.temp }}/npm-release
         env:
-          TARBALL: ${{ needs.build-release.outputs.filename }}
-          EXPECTED_SHA256: ${{ needs.build-release.outputs.sha256 }}
+          TARBALL: ${{ needs.qualified-artifact.outputs.filename }}
+          EXPECTED_SHA256: ${{ needs.qualified-artifact.outputs.sha256 }}
         run: |
           test "$(npm --version)" = 11.11.0
           [[ "$TARBALL" =~ ^codex-unlock-[0-9]+\.[0-9]+\.[0-9]+\.tgz$ ]]
           [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          test -f "$TARBALL"
           printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL" | sha256sum --check --strict
           npm publish "./$TARBALL" --ignore-scripts --provenance --access public --registry https://registry.npmjs.org

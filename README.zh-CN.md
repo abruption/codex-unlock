@@ -34,7 +34,7 @@ codex-unlock inspect <thread-id>
 
 ## 快速开始
 
-稳定版 npm CLI 需要 macOS 或 Linux、Node.js **22.23.4+（22.x）、24.22.1+（24.x）或 26.13.1+（26.x）**，以及 `lsof`。
+在 macOS 和 Linux 上使用 npm CLI 需要 Node.js **22.23.4+（22.x）、24.22.1+（24.x）或 26.13.1+（26.x）**，以及 `lsof`。
 
 `list` 和 `inspect` 不会修改 Codex 原生锁文件或对话记录文件的内容，但每次探测都会短暂获取 Codex 的协调锁。
 在交互式命令输出主要结果后，`codex-unlock` 可能会单独刷新更新提示缓存。详见[更新行为](docs/cli-reference.md#updates)。
@@ -69,9 +69,9 @@ npm install --global codex-unlock@latest
 
 ## Windows 10 诊断
 
-独立的 Windows 仅诊断发行版使用 `windows-v<version>` 格式的标签，候选版本（RC）标记为预发布版。请在 [GitHub Releases](https://github.com/abruption/codex-unlock/releases) 查看发布状态及 ZIP 是否可供下载。运行独立 ZIP 中的可执行文件无需安装 Node.js、Rust 或 `lsof`。通过 npm 安装的 CLI 仍用于 macOS/Linux。
+使用受支持的 x64 版 Node.js，在非管理员 PowerShell 中运行 `npm install --global codex-unlock`。通过 `codex-unlock capabilities --json` 查看诊断功能。如果 PowerShell 策略阻止脚本，请用 `npm.cmd install --global codex-unlock` 安装，再用 `codex-unlock.cmd` 运行。[独立运行 ZIP](https://github.com/abruption/codex-unlock/releases/tag/windows-v0.5.0) 无需 Node.js、Rust 或 `lsof` 即可运行。
 
-支持范围为**使用本地 NTFS 的 Windows 10 x64**，且必须确认实际令牌为 Medium 完整性级别、未提升权限且不处于 AppContainer 中。Windows 11 和 Windows Server 不在此验证范围内。安全产品和 Codex 运行模式的验证范围记录在平台说明中，并不表示所有配置均已通过验证。不提供 Windows 解锁或恢复功能，用户指定的 PID 不能证明锁的持有者身份，`safeToUnlock` 始终为 `false`。详见 [Windows 适用范围与下载说明](docs/platform-support.md#windows-diagnostic-prerelease)。
+npm 版的诊断范围为**使用本地 NTFS 的 Windows 10 22H2 x64**，且必须确认实际令牌为 Medium 完整性级别、未提升权限且不处于 AppContainer 中。Windows 11 和 Windows Server 不在此验证范围内。安全产品和 Codex 运行模式的验证范围记录在平台说明中，并不表示所有配置均已通过验证。不提供 Windows 解锁或恢复功能，用户指定的 PID 不能证明锁的持有者身份，`safeToUnlock` 始终为 `false`。详见 [Windows 适用范围与下载说明](docs/platform-support.md#windows-diagnostic-prerelease)。
 
 ## 文档
 
