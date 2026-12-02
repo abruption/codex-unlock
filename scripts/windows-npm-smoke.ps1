@@ -66,7 +66,7 @@ function Assert-Diagnostic($Record) {
 
 function Test-SamePath([string]$Left, [string]$Right) {
     if (-not $Left -or -not $Right) { return $false }
-    & $node -e 'const real = require("node:fs").realpathSync.native; if (real(process.argv[1]).toLowerCase() !== real(process.argv[2]).toLowerCase()) process.exit(1)' $Left $Right
+    & $node (Join-Path $PSScriptRoot 'windows-npm-same-path.mjs') $Left $Right
     return $LASTEXITCODE -eq 0
 }
 
@@ -85,12 +85,9 @@ foreach ($installMode in @('ordinary', 'no scripts')) {
     if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CODEX_NPM_SMOKE_BINARY_SHA) {
         throw 'Installed executable digest mismatch'
     }
-    # Resolve packages the way the POSIX consumer would, without importing the add-on.
-    & $node -e 'const r = require("node:module").createRequire(process.argv[1]); const fs = r("fs-ext-extra-prebuilt/package.json"); const nan = r("node:module").createRequire(r.resolve("fs-ext-extra-prebuilt/package.json"))("nan/package.json"); if (fs.version !== process.argv[2] || nan.version !== process.argv[3]) process.exit(1)' (Join-Path $packageRoot 'package.json') $env:CODEX_NPM_SMOKE_NATIVE_VERSION $env:CODEX_NPM_SMOKE_NAN_VERSION
-    if ($LASTEXITCODE -ne 0) { throw 'Windows install changed the runtime pins' }
-    # Check that ordinary npm never needs a source build for this Node ABI.
-    & $node -e 'const r = require("node:module").createRequire(process.argv[1]); const p = r("fs-ext-extra-prebuilt/load-prebuilt.js").getPrebuiltPath(); if (!p || !p.name.includes("win32-x64-node-abi" + process.versions.modules)) process.exit(1); if (typeof require(p.path).flock !== "function") process.exit(1)' (Join-Path $packageRoot 'package.json')
-    if ($LASTEXITCODE -ne 0) { throw 'The exact dependency prebuild did not load for this Node ABI' }
+    # Keep the Node code in a file. Legacy PowerShell argument handling can strip inline quotes.
+    & $node (Join-Path $PSScriptRoot 'windows-npm-check-native.mjs') (Join-Path $packageRoot 'package.json') $env:CODEX_NPM_SMOKE_NATIVE_VERSION $env:CODEX_NPM_SMOKE_NAN_VERSION
+    if ($LASTEXITCODE -ne 0) { throw 'The Windows install did not preserve the runtime pins and native prebuild' }
     $env:Path = "$prefix;$initialPath"
     $cmd = Join-Path $prefix 'codex-unlock.cmd'
     $ps1 = Join-Path $prefix 'codex-unlock.ps1'
