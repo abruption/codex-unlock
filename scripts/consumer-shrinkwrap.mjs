@@ -40,6 +40,8 @@ export function assertConsumerShrinkwrap(shrinkwrap, manifest) {
   assert.equal(root.devDependencies, undefined, "npm-shrinkwrap.json lists devDependencies");
   assert.deepEqual(root.dependencies, manifest.dependencies,
     "npm-shrinkwrap.json root dependencies differ from package.json");
+  assert.deepEqual(root.os, manifest.os, "npm-shrinkwrap.json platform metadata differs from package.json");
+  assert.deepEqual(root.bin, manifest.bin, "npm-shrinkwrap.json CLI metadata differs from package.json");
   for (const [path, entry] of runtimeEntries(shrinkwrap)) {
     assert.ok(entry.dev !== true && entry.devOptional !== true,
       `npm-shrinkwrap.json includes the development entry ${path}`);

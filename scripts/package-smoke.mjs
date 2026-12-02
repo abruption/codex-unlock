@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { promisify } from "node:util";
+import { parseArgs, promisify } from "node:util";
 
 import { marked } from "marked";
 import { parseFragment } from "parse5";
@@ -17,14 +17,19 @@ import { parseSrcset } from "srcset";
 
 import { assertConsumerShrinkwrap, consumerShrinkwrap } from "./consumer-shrinkwrap.mjs";
 import { artifactRegistry, packageNpmEnvironment, runtimeMetadata } from "./package-registry.mjs";
+import { payloadFiles, stageWindowsPayload, verifyWindowsPayload } from "./windows-npm-payload.mjs";
 
 const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, "Run through npm run smoke:package");
-const args = process.argv.slice(2);
-assert.ok(args.length === 0 ||
-  (args.length === 2 && args[0] === "--release-artifact-directory"),
-"Usage: npm run smoke:package [-- --release-artifact-directory <new-directory>]");
-const releaseDirectory = args.length === 2 ? resolve(args[1]) : null;
+const { values } = parseArgs({ options: {
+  "release-artifact-directory": { type: "string" },
+  "windows-zip": { type: "string" },
+} });
+const releaseDirectory = values["release-artifact-directory"] ? resolve(values["release-artifact-directory"]) : null;
+const windowsZip = values["windows-zip"];
+assert.ok(releaseDirectory === null || windowsZip, "The Windows payload is required for a retained release tarball");
+const windowsStage = resolve("dist/windows");
+assert.ok(!existsSync(windowsStage), "Unexpected pre-existing Windows payload");
 
 // package-lock.json is the repository lockfile. The published
 // npm-shrinkwrap.json is generated from it with only the runtime tree, and it
@@ -174,8 +179,13 @@ const npm = async (args, cwd = process.cwd()) =>
     maxBuffer: 4 * 1024 * 1024,
   })).stdout;
 let registry;
+let windowsStaged = false;
 
 try {
+  if (windowsZip) {
+    stageWindowsPayload(resolve(windowsZip), directory, windowsStage);
+    windowsStaged = true;
+  }
   // Written only for packing; restored or removed below so a stale
   // shrinkwrap never overrides package-lock.json for local installs.
   writeFileSync(shrinkwrapPath, `${JSON.stringify(shrinkwrap, null, 2)}\n`);
@@ -194,6 +204,7 @@ try {
     "dist/cli.js",
     "dist/coordination.js",
     "dist/doctor.js",
+    "dist/entry.js",
     "dist/inspection.js",
     "dist/json-types.d.ts",
     "dist/lock.js",
@@ -207,6 +218,9 @@ try {
     "dist/unlock.js",
     "dist/update.js",
     "dist/util.js",
+    "dist/windows-entry.js",
+    "THIRD-PARTY-WINDOWS.md",
+    ...(windowsStaged ? payloadFiles.map((name) => `dist/windows/${name}`) : []),
     "docs/cli-reference.md",
     "docs/json-v1.md",
     "docs/maintainer-release.md",
@@ -290,6 +304,8 @@ try {
   );
   const packageRoot = join(installDirectory, "node_modules", "codex-unlock");
   const manifest = readJson(join(packageRoot, "package.json"));
+  assert.deepEqual(manifest.os, ["darwin", "linux", "win32"]);
+  if (windowsStaged) verifyWindowsPayload(join(packageRoot, "dist", "windows"));
   const readmes = ["README.md", "README.ko.md", "README.ja.md", "README.zh-CN.md"];
   const documents = [...readmes, "SECURITY.md", "docs/platform-support.md", "docs/macos-lock-attribution.md"];
   for (const document of documents) {
@@ -340,7 +356,7 @@ try {
     pinnedRuntime,
     "Installed runtime dependencies must equal the package-lock.json runtime pins",
   );
-  assert.equal(manifest.bin["codex-unlock"], "dist/cli.js");
+  assert.equal(manifest.bin["codex-unlock"], "dist/entry.js");
   assert.deepEqual(manifest.exports, {
     "./types": { types: "./dist/json-types.d.ts" },
     "./package.json": "./package.json",
@@ -427,6 +443,7 @@ try {
   try {
     if (registry) await registry.close();
   } finally {
+    if (windowsStaged) rmSync(windowsStage, { recursive: true });
     if (previousShrinkwrap === null) rmSync(shrinkwrapPath, { force: true });
     else writeFileSync(shrinkwrapPath, previousShrinkwrap);
     rmSync(directory, { recursive: true, force: true });

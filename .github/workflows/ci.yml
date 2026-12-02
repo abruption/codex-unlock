@@ -108,10 +108,55 @@ jobs:
           NPM_CONFIG_PREFIX="$RUNNER_TEMP/codex-unlock-prefix" npm link
           "$RUNNER_TEMP/codex-unlock-prefix/bin/codex-unlock" --version
 
+  windows-npm-candidate:
+    name: Build Windows npm candidate
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      filename: ${{ steps.digest.outputs.filename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - run: npm ci
+      - name: Pack with the qualified Windows binary
+        run: |
+          node scripts/windows-npm-payload.mjs --download "$RUNNER_TEMP/windows.zip"
+          npm run smoke:package -- --windows-zip "$RUNNER_TEMP/windows.zip" --release-artifact-directory "$RUNNER_TEMP/npm-candidate"
+      - name: Record candidate digest
+        id: digest
+        working-directory: ${{ runner.temp }}/npm-candidate
+        run: |
+          set -- codex-unlock-*.tgz
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          test "$#" -eq 1
+          test -f "$1"
+          printf 'filename=%s\nsha256=%s\n' "$1" "$(sha256sum "$1" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: npm-windows-candidate
+          path: ${{ runner.temp }}/npm-candidate/${{ steps.digest.outputs.filename }}
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-npm-smoke:
+    needs: [windows-npm-candidate]
+    uses: ./.github/workflows/windows-npm-smoke.yml
+    with:
+      artifact_id: ${{ needs.windows-npm-candidate.outputs.artifact_id }}
+      sha256: ${{ needs.windows-npm-candidate.outputs.sha256 }}
+      filename: ${{ needs.windows-npm-candidate.outputs.filename }}
+
   package-smoke:
     name: package-smoke
     if: ${{ always() }}
-    needs: [package-artifact, git-install, release-contract]
+    needs: [package-artifact, git-install, release-contract, windows-npm-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Require every supported package installation
@@ -119,10 +164,12 @@ jobs:
           ARTIFACT_RESULT: ${{ needs.package-artifact.result }}
           GIT_RESULT: ${{ needs.git-install.result }}
           RELEASE_CONTRACT_RESULT: ${{ needs.release-contract.result }}
+          WINDOWS_RESULT: ${{ needs.windows-npm-smoke.result }}
         run: |
           test "$ARTIFACT_RESULT" = success
           test "$GIT_RESULT" = success
           test "$RELEASE_CONTRACT_RESULT" = success
+          test "$WINDOWS_RESULT" = success
 
   identity-research:
     name: process identity evidence (${{ matrix.runner }})

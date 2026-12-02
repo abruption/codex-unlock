@@ -1,6 +1,6 @@
 # Supported platform evidence
 
-The stable `codex-unlock` npm CLI supports macOS and Linux only. It requires
+The POSIX commands in the stable `codex-unlock` npm CLI support macOS and Linux. They require
 Node.js 22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x), and `lsof`.
 Stable CLI support means that the published
 CLI can load its native advisory-lock dependency and that CI proves the full
@@ -144,15 +144,30 @@ treated as partial success. Inspection returns `unknown` or adds a blocker, and
 that this path remains refused; it also proves that a shadowing `ps` or `lsof`
 on `PATH` is never executed.
 
-For the stable npm CLI, Windows, other Unix variants, and OS/architecture
-combinations absent from the matrix remain unsupported or unverified. The
-separate Windows diagnostic channel below does not extend that matrix or
-authorize Windows recovery. Support is not inferred from fixture-only or
-cross-compiled results.
+The matrix covers POSIX commands. See the separate Windows diagnostic scope
+below for the qualified Windows runtime. Other OS and architecture
+combinations remain unverified.
 
 <a id="windows-diagnostic-prerelease"></a>
 
 ## Windows 10 diagnostics
+
+The npm package launches the qualified Windows Rust diagnostic executable from
+Windows x64 Node.js. Install with
+`npm install --global codex-unlock` and run `codex-unlock capabilities --json`
+from a non-admin terminal. The supported Node versions are the same as above.
+The npm entry point requires Windows 10 22H2 for lock inspection. Windows 10
+on Arm only emulates x86 applications, so an x64 Node process on this build
+establishes native x64 execution. See
+[Microsoft's emulation notes](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation).
+If PowerShell execution policy blocks script shims, install with
+`npm.cmd install --global codex-unlock` and run `codex-unlock.cmd`.
+
+For inspection use `codex-unlock inspect --home ABS --thread UUID [--pid PID] [--json]`
+with the exact absolute path of an existing local Codex home. Windows outputs
+use the existing Windows diagnostic schema and exit codes. The sole
+`--version` or `-v` argument reports the npm package version, and
+`capabilities --json` reports the embedded diagnostic version.
 
 The separate diagnostic-only channel uses tags `windows-v<version>`; RC tags
 are prereleases and the stable target is `windows-v0.5.0`. This channel does

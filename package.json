@@ -5,7 +5,7 @@
   "type": "module",
   "types": "dist/json-types.d.ts",
   "bin": {
-    "codex-unlock": "dist/cli.js"
+    "codex-unlock": "dist/entry.js"
   },
   "exports": {
     "./types": {
@@ -27,6 +27,11 @@
     "dist/transcript.js",
     "dist/types.js",
     "dist/types.d.ts",
+    "dist/entry.js",
+    "dist/windows-entry.js",
+    "dist/windows/codex-unlock-windows.exe",
+    "dist/windows/manifest.json",
+    "THIRD-PARTY-WINDOWS.md",
     "dist/unlock.js",
     "dist/update.js",
     "dist/util.js",
@@ -55,7 +60,7 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "lint": "eslint .",
-    "prepublishOnly": "node scripts/consumer-shrinkwrap.mjs --check",
+    "prepublishOnly": "node scripts/consumer-shrinkwrap.mjs --check && node scripts/windows-npm-payload.mjs --check",
     "pretest": "npm run build",
     "prepare": "npm run build",
     "smoke:package": "npm run build && node scripts/package-smoke.mjs",
@@ -68,7 +73,8 @@
   },
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "keywords": [
     "codex",

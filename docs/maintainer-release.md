@@ -3,8 +3,9 @@
 The package is published at
 [`codex-unlock` on npm](https://www.npmjs.com/package/codex-unlock). Conventional
 Commits on `main` feed Release Please; merging its release pull request creates
-the version tag and GitHub release, which starts npm publication with
-provenance through npm Trusted Publisher OIDC. The Release Please manifest
+the version tag and GitHub release, which starts npm candidate preparation.
+After Windows qualification, the same workflow publishes with provenance
+through npm Trusted Publisher OIDC. The Release Please manifest
 records the latest released version.
 
 ## Recurring release flow
@@ -19,8 +20,9 @@ records the latest released version.
 3. Merge that pull request to create the tag and GitHub release.
 4. Confirm `build-release` passed installation, type checking, lint, tests,
    the npm tarball contract check, and package smoke without OIDC permission.
-   Confirm `publish` verified the transferred SHA-256 and published that
-   tarball with OIDC and `--ignore-scripts --provenance --access public`.
+   Confirm `windows-smoke` passed, then follow the
+   [Windows npm qualification gate](#windows-npm-qualification-gate) to
+   publish that candidate with OIDC and `--ignore-scripts --provenance --access public`.
 5. Verify the GitHub release and npm version match, provenance is present, and
    a clean global install passes `codex-unlock --version` and `--help`.
 
@@ -82,7 +84,7 @@ The `build-release` job checks out the Release Please tag and requires its
 commit to equal the workflow's `GITHUB_SHA`. It has only `contents: read` and
 cannot request an Actions OIDC token. The publish job has no checkout or project
 dependency installation; it receives the verified tarball by immutable artifact
-ID and checks its SHA-256 against the build job output before publication.
+ID and checks its SHA-256 against the maintainer's Windows qualification before publication.
 Neither job uses `NODE_AUTH_TOKEN`.
 Do not add a token, copy a PassKey, or weaken the package's publishing-access/2FA
 setting to make OIDC work. The npm website may ask the owner for PassKey/2FA
@@ -334,9 +336,44 @@ TypeScript compilation. `npm test` compiles once through `pretest`.
 --ignore-scripts`; this prevents a nested second lifecycle build while still
 checking the exact allowlisted artifact and an isolated installation.
 
+## Windows npm qualification gate
+
+The npm candidate includes the exact executable from the immutable
+[`windows-v0.5.0` release](https://github.com/abruption/codex-unlock/releases/tag/windows-v0.5.0).
+The staging script verifies the release ZIP and executable digests, the
+embedded manifest, and the Rust sources and Cargo inputs in the npm checkout.
+Requalification is required when replacing the pinned Windows release.
+
+1. Wait for the release candidate build and all three hosted Windows npm smoke
+   jobs. Download the `npm-release` artifact from that successful run and record
+   the tarball SHA-256 from the build.
+2. On the qualified Windows 10 22H2 x64 host, use an ordinary Medium-integrity
+   session on local NTFS and the repo checkout at the exact npm tag. Use the
+   existing security protection configuration. With PowerShell 7 and a
+   supported x64 Node.js release, set `$candidateTarball` to the downloaded
+   tarball path and `$candidateSha256` to its expected hash, then run:
+
+   ```powershell
+   node scripts/windows-npm-smoke.mjs $candidateTarball $candidateSha256 --require-windows-10-medium
+   ```
+
+   This installs the candidate with both npm script policies into temporary
+   prefixes and observes held and free synthetic locks through the command
+   shims. Record the exact tarball and executable hashes, Node and Windows
+   versions, and outcome with the release qualification evidence. Hosted
+   Windows Server CI and earlier standalone measurements provide separate
+   evidence from this npm installation check.
+3. Dispatch `release-please.yml` **on the npm release tag** with
+   `qualified_run_id` and `windows_qualified_sha256` set to the candidate run
+   and the digest just tested. This is a maintainer attestation to the host
+   check. The workflow checks the successful candidate's source and jobs and
+   verifies the downloaded tarball digest. It does not rebuild during
+   publication. If the candidate expired, dispatch on the same tag with both
+   inputs blank, then qualify the new artifact before publishing.
+
 ## Transferred tarball publication contract
 
-`npm run smoke:package -- --release-artifact-directory <new-directory>` retains
+`npm run smoke:package -- --windows-zip <qualified-zip> --release-artifact-directory <new-directory>` retains
 the exact verified tarball after all checks. An existing output directory
 refuses. The publisher never repacks it or runs package lifecycle scripts.
 Both jobs use npm 11.11.0. Only the publisher has `id-token: write`; installing

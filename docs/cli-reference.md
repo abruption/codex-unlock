@@ -127,6 +127,10 @@ that bypass native coordination are outside the interference guarantee.
 
 ## Requirements
 
+The requirements and command reference below apply to the macOS and Linux CLI.
+See [Windows diagnostics](platform-support.md#windows-10-diagnostics) for the
+Windows npm installation, commands, and JSON contract.
+
 - macOS or Linux
 - Node.js 22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x)
 - `lsof` available on the host

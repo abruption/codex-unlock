@@ -33,7 +33,7 @@ codex-unlock inspect <thread-id>
 
 ## 빠른 시작
 
-안정판 npm CLI는 macOS 또는 Linux, Node.js **22.23.4 이상(22.x), 24.22.1 이상(24.x), 또는 26.13.1 이상(26.x)**, 그리고 `lsof`가 필요합니다.
+macOS와 Linux에서 npm CLI를 사용하려면 Node.js **22.23.4 이상(22.x), 24.22.1 이상(24.x), 또는 26.13.1 이상(26.x)**과 `lsof`가 필요합니다.
 
 `list`와 `inspect`는 Codex의 네이티브 잠금 파일이나 대화 기록 파일의 내용을 바꾸지 않지만, 잠금을 검사할 때마다 Codex의 조정 잠금을 잠시 획득합니다. 대화형 명령에서는 기본 결과를 출력한 뒤 `codex-unlock`의 업데이트 안내 캐시를 별도로 갱신할 수 있습니다. 자세한 내용은 [업데이트 동작](docs/cli-reference.md#updates)을 참고하세요.
 
@@ -65,9 +65,9 @@ npm install --global codex-unlock@latest
 
 ## Windows 10 진단
 
-별도 Windows 진단 전용 배포의 태그는 `windows-v<version>` 형식이며, 출시 후보(RC)는 프리릴리스로 표시됩니다. 공개 상태와 ZIP 다운로드 가능 여부는 [GitHub Releases](https://github.com/abruption/codex-unlock/releases)에서 확인하세요. 독립 실행형 ZIP의 실행 파일에는 Node.js, Rust, `lsof` 설치가 필요하지 않습니다. npm으로 설치하는 CLI는 계속 macOS/Linux용입니다.
+지원되는 x64 Node.js를 설치한 일반 PowerShell 터미널에서 `npm install --global codex-unlock`으로 설치하고 `codex-unlock capabilities --json`으로 진단 기능을 확인할 수 있습니다. PowerShell 정책이 스크립트를 차단하면 `npm.cmd install --global codex-unlock`으로 설치하고 `codex-unlock.cmd`로 실행하세요. [독립 실행형 ZIP](https://github.com/abruption/codex-unlock/releases/tag/windows-v0.5.0)은 Node.js, Rust, `lsof` 없이 실행할 수 있습니다.
 
-지원 범위는 **로컬 NTFS를 사용하는 Windows 10 x64**입니다. 실제 토큰이 Medium 무결성 수준이고 권한 상승 및 AppContainer 상태가 아님을 확인해야 합니다. Windows 11과 Windows Server는 이 검증 범위에 포함되지 않습니다. 보안 제품과 Codex 실행 모드별 검증 범위는 플랫폼 안내에 기록하며, 모든 구성을 검증했다는 뜻은 아닙니다. Windows 잠금 해제·복구 기능은 없고, 사용자가 지정한 PID로 잠금 보유자를 확정하지 않으며, `safeToUnlock`은 항상 `false`입니다. [Windows 지원 범위 및 다운로드 안내](docs/platform-support.md#windows-diagnostic-prerelease)를 참고하세요.
+npm판 진단 범위는 **로컬 NTFS를 사용하는 Windows 10 22H2 x64**입니다. 실제 토큰이 Medium 무결성 수준이고 권한 상승 및 AppContainer 상태가 아님을 확인해야 합니다. Windows 11과 Windows Server는 이 검증 범위에 포함되지 않습니다. 보안 제품과 Codex 실행 모드별 검증 범위는 플랫폼 안내에 기록하며, 모든 구성을 검증했다는 뜻은 아닙니다. Windows 잠금 해제·복구 기능은 없고, 사용자가 지정한 PID로 잠금 보유자를 확정하지 않으며, `safeToUnlock`은 항상 `false`입니다. [Windows 지원 범위 및 다운로드 안내](docs/platform-support.md#windows-diagnostic-prerelease)를 참고하세요.
 
 ## 문서
 

@@ -34,7 +34,7 @@ recovery only when every safety check passes.
 
 ## Quick Start
 
-The stable npm CLI requires macOS or Linux, Node.js **22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x)**, and `lsof`.
+On macOS and Linux the npm CLI requires Node.js **22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x)** and `lsof`. See [Windows 10 diagnostics](#windows-10-diagnostics) for the Windows commands.
 
 `list` and `inspect` do not change the contents of Codex's native lock or
 transcript files, though each probe briefly takes Codex's coordination lock.
@@ -74,14 +74,21 @@ Automatic notices are advisory only. See [update behavior](docs/cli-reference.md
 
 ## Windows 10 diagnostics
 
-The separate Windows diagnostic-only channel uses tags `windows-v<version>`.
-Release candidates are marked as prereleases. Consult
-[GitHub Releases](https://github.com/abruption/codex-unlock/releases) for its
-publication status and ZIP availability. Running the standalone ZIP's executable
-requires no Node.js, Rust or `lsof` installation; npm installation remains the
-macOS/Linux CLI.
+From a normal PowerShell terminal with a supported x64 Node.js version:
 
-The support scope is **Windows 10 x64 on local NTFS**, with a verified
+```powershell
+npm install --global codex-unlock
+codex-unlock capabilities --json
+codex-unlock inspect --home 'C:\Users\you\.codex' --thread '<thread-id>' --json
+```
+
+Supply the exact absolute path to your Codex home. If PowerShell policy blocks
+script shims, install with `npm.cmd install --global codex-unlock` and run
+`codex-unlock.cmd`. The npm package includes the
+Windows Rust executable. The [standalone ZIP](https://github.com/abruption/codex-unlock/releases/tag/windows-v0.5.0)
+can also run without Node.js, Rust or `lsof`.
+
+The npm inspection scope is **Windows 10 22H2 x64 on local NTFS**, with a verified
 Medium-integrity, non-elevated, non-AppContainer token. Windows 11 and Windows
 Server are outside this qualified scope. Security-product and Codex-mode
 coverage is recorded in the platform guide; it does not cover every configuration.
