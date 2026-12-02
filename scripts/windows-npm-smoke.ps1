@@ -64,6 +64,12 @@ function Assert-Diagnostic($Record) {
     }
 }
 
+function Test-SamePath([string]$Left, [string]$Right) {
+    if (-not $Left -or -not $Right) { return $false }
+    & $node -e 'const real = require("node:fs").realpathSync.native; if (real(process.argv[1]).toLowerCase() !== real(process.argv[2]).toLowerCase()) process.exit(1)' $Left $Right
+    return $LASTEXITCODE -eq 0
+}
+
 foreach ($installMode in @('ordinary', 'no scripts')) {
     $prefix = Join-Path $root $installMode
     $cache = Join-Path $root "$installMode cache"
@@ -89,13 +95,15 @@ foreach ($installMode in @('ordinary', 'no scripts')) {
     $cmd = Join-Path $prefix 'codex-unlock.cmd'
     $ps1 = Join-Path $prefix 'codex-unlock.ps1'
     $resolved = (Get-Command codex-unlock -ErrorAction Stop | Select-Object -First 1).Path
-    if ($resolved -ne $cmd -and $resolved -ne $ps1) { throw 'Bare CLI did not resolve to the candidate shim' }
+    if (-not (Test-SamePath $resolved $cmd) -and -not (Test-SamePath $resolved $ps1)) {
+        throw "Bare CLI resolved to '$resolved' instead of the candidate shims '$cmd' or '$ps1'"
+    }
     Push-Location -LiteralPath $cmdCwd
     try {
         $commands = @(& $cmdHost /d /v:off /c 'where codex-unlock')
         $cmdResolution = @($commands | Where-Object { [IO.Path]::GetExtension($_) -in ($env:PATHEXT -split ';') })
     } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0 -or $cmdResolution.Count -lt 1 -or $cmdResolution[0] -ne $cmd) {
+    if ($LASTEXITCODE -ne 0 -or $cmdResolution.Count -lt 1 -or -not (Test-SamePath $cmdResolution[0] $cmd)) {
         throw 'CMD did not resolve to the candidate shim'
     }
     $shellModes = @('codex-unlock', 'cmd bare', 'Windows PowerShell fallback')

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { release, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -23,7 +23,7 @@ const stat = lstatSync(archive);
 assert.ok(stat.isFile() && stat.size <= 8 * 1024 * 1024);
 const bytes = readFileSync(archive);
 assert.equal(fileSha256(bytes), expectedSha, "Candidate digest mismatch");
-const dir = mkdtempSync(join(tmpdir(), "codex npm "));
+const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "codex npm "));
 let registry;
 try {
   const localArchive = join(dir, "candidate.tgz");
