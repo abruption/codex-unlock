@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/abruption/codex-unlock/compare/v0.4.10...v0.5.0) (2026-12-02)
+
+
+### Features
+
+* distribute Windows diagnostics through npm ([#201](https://github.com/abruption/codex-unlock/issues/201)) ([8ce8b91](https://github.com/abruption/codex-unlock/commit/8ce8b91142bc774871bb634d6341b117a0787da7))
+* support Node.js 26 LTS ([#198](https://github.com/abruption/codex-unlock/issues/198)) ([1e6e8bb](https://github.com/abruption/codex-unlock/commit/1e6e8bb798612db535a7bf54ec2c40b40b906da3))
+
+
+### Bug Fixes
+
+* **deps-dev:** patch minimatch and cross-spawn advisories ([#196](https://github.com/abruption/codex-unlock/issues/196)) ([ac83379](https://github.com/abruption/codex-unlock/commit/ac83379b04dfd85bc2d999ec1324c6dde7921aa9))
+* **deps:** bump the minor-and-patch group across 1 directory with 5 updates ([#190](https://github.com/abruption/codex-unlock/issues/190)) ([092221f](https://github.com/abruption/codex-unlock/commit/092221f270960209e21a06cef190064a92d094c9))
+
 ## [0.4.10](https://github.com/abruption/codex-unlock/compare/v0.4.9...v0.4.10) (2026-11-24)
 
 
