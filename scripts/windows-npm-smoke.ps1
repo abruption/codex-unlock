@@ -42,7 +42,7 @@ function Invoke-CheckedShim([string]$Shim, [string[]]$Arguments, [int]$ExpectedE
         }
         $env:CODEX_NPM_SMOKE_LEGACY_ARGS = ConvertTo-Json -InputObject $Arguments -Compress
         $output = & $legacyPowerShell -NoProfile -NonInteractive -Command '
-            $argList = @(ConvertFrom-Json -InputObject $env:CODEX_NPM_SMOKE_LEGACY_ARGS)
+            [string[]]$argList = ConvertFrom-Json -InputObject $env:CODEX_NPM_SMOKE_LEGACY_ARGS
             & $env:CODEX_NPM_SMOKE_LEGACY_SHIM @argList
             exit $LASTEXITCODE
         '
