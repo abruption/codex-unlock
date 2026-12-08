@@ -31,6 +31,18 @@ raw CI report is ephemeral; its hash alone is not a retained measurement artifac
 The scripts send no termination signals. GitHub runner cancellation, job
 timeouts and runner cleanup may terminate leftover synthetic fixture processes.
 
+The [2026-10-18 post-merge run](https://github.com/abruption/codex-unlock/actions/runs/39113286839)
+at `9901416f48236bcacd6e06a55040d0c7813a5c6a` completed all four jobs.
+The descriptor-inheritance measurement and bounded evidence summary passed
+on both runner architectures with Rust 1.90.0 and 1.95.0. The same-PID
+identity measurement passed on both runner architectures in the 1.95.0
+jobs. Its step was skipped by design in the 1.90.0 jobs.
+
+These are workflow step outcomes for the pinned experimental revision.
+The run supplies no new evidence for actual Codex, cross-UID visibility,
+or complete lock-holder attribution. The current macOS recovery contract
+continues to require the evidence gates in the owner contract.
+
 Remaining prerequisites include Mach fileport transfer, hidden shared
 descriptions, permission-limited observers and targets, additional lsof
 versions and filesystems, and actual Codex behavior. These remain explicit
