@@ -1,5 +1,6 @@
 /** Type-only models for the CLI's JSON v1 contract; no executable library API. */
 import type {
+  CheckInstallResult,
   CheckUpdateResult,
   CliErrorResult,
   InspectionResult,
@@ -8,12 +9,14 @@ import type {
 } from "./types.js";
 
 export type {
+  CheckInstallResult,
   CheckUpdateResult,
   Classification,
   ClientUpdate,
   CliErrorCode,
   CliErrorResult,
   CommandName,
+  InstallCandidate,
   InspectionResult,
   ListResult,
   LockHolder,
@@ -39,3 +42,8 @@ export type JsonResult =
   | UnlockResult
   | CheckUpdateResult
   | CliErrorResult;
+
+/** Result of explicitly invoking the offline installation diagnostic. */
+export type CheckInstallJsonResult = CheckInstallResult | (
+  Omit<CliErrorResult, "command" | "clientUpdate"> & { command: "check-install" }
+);

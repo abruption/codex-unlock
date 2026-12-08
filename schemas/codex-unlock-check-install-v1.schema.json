@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codex-unlock check-install JSON v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/checkInstallResult"
+    },
+    {
+      "$ref": "#/$defs/checkInstallError"
+    }
+  ],
+  "$defs": {
+    "checkInstallResult": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "command",
+        "status",
+        "current",
+        "candidates",
+        "incompleteReasons",
+        "truncated"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "command": {
+          "const": "check-install"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "shadowed",
+            "unknown",
+            "unsupported"
+          ]
+        },
+        "current": {
+          "type": "object",
+          "required": [
+            "path",
+            "version"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "canonicalPath",
+              "version"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "canonicalPath": {
+                "type": "string"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "incompleteReasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "checkInstallError": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "command",
+        "status",
+        "error",
+        "errorCode",
+        "exitCode",
+        "retryable",
+        "suggestedAction"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "command": {
+          "const": "check-install"
+        },
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "type": "string"
+        },
+        "errorCode": {
+          "enum": [
+            "invalid_usage",
+            "command_failed"
+          ]
+        },
+        "exitCode": {
+          "enum": [
+            3,
+            64
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "suggestedAction": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
