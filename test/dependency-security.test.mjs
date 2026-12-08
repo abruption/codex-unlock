@@ -12,7 +12,7 @@ test("the lockfile resolves the patched minimatch override", async () => {
     readJson("package-lock.json"),
   ]);
 
-  assert.equal(manifest.overrides?.minimatch, "11.0.8");
+  assert.equal(manifest.overrides?.minimatch, "11.0.10");
   const minimatchEntries = Object.entries(lock.packages).filter(([path]) => (
     path === "node_modules/minimatch" || path.endsWith("/node_modules/minimatch")
   ));
