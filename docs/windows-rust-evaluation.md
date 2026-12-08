@@ -2,9 +2,12 @@
 
 **Research record only.** This document does not add Windows support, change
 the production CLI, JSON v1, the npm artifact, or the supported-platform
-contract in [platform-support.md](platform-support.md). Windows remains
-unverified. Nothing here authorizes unlocking, signaling, terminating, or
-deleting anything on Windows.
+contract in [platform-support.md](platform-support.md). The current Windows
+diagnostic-only qualification covers Windows 10 22H2 x64 on local NTFS.
+The research observer and Windows recovery remain unqualified across gates
+W1–W7. This record grants no authority to unlock, signal, terminate, or
+delete anything. The reported EOF shutdown concerns the experiment's own
+disposable server.
 
 It records (1) what the merged experiments actually established, (2) the
 successful thread-scoped writer-lock teardown path in a pinned upstream Codex
@@ -236,6 +239,15 @@ Tracking: [#146](https://github.com/abruption/codex-unlock/issues/146).
 - **Existing coverage:** fixture `junction:nofollow` and
   `junction:follow_control`, and a recorded scratch-directory file ID (NTFS,
   High integrity only). Path scoping is lexical. ReFS has not been tested.
+- **Next evidence:** use the [identity lab](../experimental/windows-identity/README.md)
+  for fixture coverage. Before collecting native evidence on a disposable
+  Codex-shaped tree, require a verified handle-relative path from the trusted
+  root through every component. Compare the volume and full 128-bit file IDs
+  on pinned handles and verify that the requested name still resolves to those
+  objects. The [native observer](../experimental/windows-native-observer/README.md)
+  currently refuses execution at this boundary. If an observer
+  cannot establish that binding on NTFS or ReFS, record `unknown` separately
+  for that filesystem.
 
 ### W2. SID and owner checks
 
@@ -255,7 +267,15 @@ Tracking: [#147](https://github.com/abruption/codex-unlock/issues/147).
   backup/restore access. No ACL is changed and no privilege is enabled.
 - **Existing coverage:** a protected single-ACE scratch DACL is verified before
   fixtures run, and the identity case matches the token SID of fixture
-  processes. No check exists for lock-file owners in a Codex-shaped home.
+  processes. The designated [Medium-integrity diagnostic run](../experimental/windows-rust-diagnostics/MEDIUM-EVIDENCE.md)
+  also observed a current-user owner SID match on native files in a
+  disposable home. This leaves parent permissions and the DACL unverified.
+- **Next evidence:** bind the security descriptor and identity to the same
+  handle. Evaluate write, delete and security-descriptor modification
+  rights on the object and the parent boundary. An ownership match with an
+  indeterminate DACL or unresolved write access for another ordinary user
+  cannot pass.
+  Report the raw access observation separately from the refusal.
 
 ### W3. Process identity and start time
 
@@ -277,6 +297,10 @@ Tracking: [#148](https://github.com/abruption/codex-unlock/issues/148).
   `after_exit` matched at High integrity. There is no PID-reuse run and no real
   Codex classification. The upstream daemon uses the same handle and start-time
   pattern (`windows.rs:196-253`).
+- **Next evidence:** keep the query and wait results bound to the candidate
+  handle, including SID and integrity observations. An unavailable field
+  leaves that claim unknown. Record a bounded reuse attempt that observes no
+  reuse as unobserved. Classifying a real Codex process still requires W7.
 
 ### W4. Holder attribution (Windows counterpart of #100)
 
@@ -295,6 +319,11 @@ Tracking: [#149](https://github.com/abruption/codex-unlock/issues/149).
   prove its endpoint, thread and owner binding under a separately reviewed
   contract; it is not implicitly authorized by an opener list.
 - **Existing coverage:** E3 `opener_candidates_only` records.
+- **Next decision:** evaluate each candidate primitive for current holder
+  evidence. Opener-only data or an undefined visibility or lifetime bound
+  leaves holder attribution `unknown`. Keep
+  `safeToUnlock=false` in the research results. Even positive attribution
+  requires a separate design for the time between observation and any action.
 
 ### W5. Cooperative termination and release path
 
@@ -319,8 +348,15 @@ Tracking: [#150](https://github.com/abruption/codex-unlock/issues/150).
   Any route exposed through `codex-unlock unlock` must also preserve its
   same-user, stable completed-idle transcript requirements; endpoint
   authentication alone does not authorize releasing a busy thread.
-- **Existing coverage:** none against a real Codex. Fixture agents exit
-  cooperatively on EOF, which only proves that the harness never signals.
+- **Existing coverage:** fixture agents exit cooperatively on EOF. The
+  designated Medium-integrity harness shut down its own disposable Codex
+  server via stdin EOF (exit 0). The thread lock path was then absent.
+  No reacquisition of the same lock object was measured. Cooperative
+  recovery for a user session remains unverified.
+- **Next evidence:** bind each cooperative acknowledgment to one owner
+  instance, thread, and request. Track acknowledgment, guarded reacquisition
+  of the same lock object and transcript invariance as separate observations.
+  A duplicate, stale, partial or ambiguous response leaves release unverified.
 
 ### W6. Medium versus High integrity tokens
 
@@ -335,7 +371,13 @@ Tracking: [#151](https://github.com/abruption/codex-unlock/issues/151).
   execution policy and makes no host changes.
 - **Acceptance:** any difference is explained, and an access failure maps to
   `unknown`. No conclusion is carried from one integrity level to the other.
-- **Existing coverage:** High-integrity SSH runs only.
+- **Existing coverage:** the [Medium-integrity run](../experimental/windows-rust-diagnostics/MEDIUM-EVIDENCE.md)
+  used RID 8192 in the same user and desktop session. The earlier
+  High-integrity SSH native diagnostic stopped at `file_owner_not_self`.
+- **Next evidence:** pair cases by source and binary digest, fixture recipe
+  and operation. Record requested access, observed result and integrity
+  level independently. An access denial is evidence about that access
+  attempt and leaves the underlying identity or holder claim unknown.
 
 ### W7. Real Codex interoperability on Windows (prerequisite for W3 and W5)
 
@@ -350,7 +392,17 @@ Tracking: [#152](https://github.com/abruption/codex-unlock/issues/152).
   Defender is already enabled and third-party openers can be observed.
   Changing protection or execution policy requires separate authorization.
 - **Acceptance:** every hypothesis `match`. No real user Codex home is read.
-- **Existing coverage:** fixture range conflicts (Win32 33) only.
+- **Existing coverage:** fixture range conflicts (Win32 33) and a guarded
+  `held` overlap measurement against pinned Codex 0.163.0 in the designated
+  Medium-integrity disposable home. The existing run leaves exact extent,
+  share mode and third-party opener visibility with Defender enabled
+  unverified.
+- **Next evidence:** label passive observation separately from temporary
+  probes on disposable existing files. A probe must release any lock it
+  acquires. Report overlap, extent, share mode and observed release as
+  independent hypotheses. Record Defender state and third-party opener
+  visibility as test conditions. Keep the observer's existing path-boundary
+  refusal in place pending W1 containment verification.
 
 ## 6. Status of #122
 
