@@ -5,6 +5,35 @@ initial safe inspection and the final signal boundary. Tests use real advisory
 locks for OS behavior and explicit fixture commands for deterministic mutation;
 they do not rely on timer placement.
 
+## Owner-fixture evidence on Linux ARM64
+
+The [historical Linux ARM64 / Node 24 CI job](https://github.com/abruption/codex-unlock/actions/runs/39121611269/job/117658728866)
+recorded `unknown` at the initial `live_owner` assertion before unlock
+([#161](https://github.com/abruption/codex-unlock/issues/161)). Its log leaves
+the underlying refusal branch undetermined. The first-observation formatter
+added in [#162](https://github.com/abruption/codex-unlock/pull/162) captures
+the branch evidence on later runs.
+
+On 2026-12-08, the synthetic fixture at base commit `31bc978` reached the
+same initial assertion on Ubuntu 24.04.5 ARM64 with Node 24.22.1 and
+`lsof` 4.95.0.
+The held flock and acquired native guard were observed. The opener had
+complete, stable identity, but classification was `unknown` with both
+`lock_opener_lookup_failed` and `owner_lock_file_lookup_failed`.
+Separate direct `lsof` invocations against a synthetic fixture exercised both the
+opener lookup and the per-process lock-set lookup. Both exited 0, returned
+the fixture PID, and emitted `can't stat()` and `Output information may be
+incomplete` warnings for Docker overlay and namespace mounts. The
+per-process lookup also returned the fixture's lock path.
+
+The current opener and per-process lock-set checks reject nonempty
+`lsof` stderr even when stdout has evidence. That rule and the observed
+warnings account for the local refusal. The historical job's cause remains open. Preserve the
+first returned inspection, the two lookup outcomes, and redacted warning
+categories if it recurs on a qualified CI runner.
+
+## Signal-boundary cases
+
 | Transition | Required invariant | Expected result | Coverage |
 |---|---|---|---|
 | Transcript append or terminal event change | Same path, snapshot, terminal record, and stable hash | Refuse; zero SIGTERM | `revalidation refuses a transcript record appended before SIGTERM` |
