@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers";
 
 import { flockSync } from "fs-ext-extra-prebuilt";
 
-const [mode, lockPath, countOrMs = "0"] = process.argv.slice(2);
+const [mode, lockPath, countOrMs = "0", inheritedThreadFd] = process.argv.slice(2);
 const guard = fs.openSync(join(dirname(lockPath), ".coordination.lock"), "r");
 if (mode === "hold") {
   flockSync(guard, "ex");
@@ -55,12 +55,15 @@ if (mode === "hold") {
   let acquired = 0;
   const deadline = performance.now() + 5_000;
   for (let index = 0; index < Number(countOrMs) && performance.now() < deadline; index += 1) {
-    // Synthetic Codex acquire/publication/drop: serialize thread try_lock
-    // and closing the thread descriptor with the same native coordinator.
+    // Exercise thread acquisition and release under the same coordinator.
     flockSync(guard, "ex");
-    const thread = fs.openSync(lockPath, "r+");
+    const thread = index === 0 && inheritedThreadFd !== undefined
+      ? Number(inheritedThreadFd)
+      : fs.openSync(lockPath, "r+");
+    let locked = false;
     try {
       flockSync(thread, "exnb");
+      locked = true;
       acquired += 1;
     } catch (error) {
       if (!["EAGAIN", "EWOULDBLOCK", "EACCES"].includes(error.code)) throw error;
@@ -69,8 +72,17 @@ if (mode === "hold") {
       flockSync(guard, "un");
     }
     flockSync(guard, "ex");
-    fs.closeSync(thread);
-    flockSync(guard, "un");
+    try {
+      try {
+        // An observer can retain a reference to the open file description
+        // after close. Release the synthetic lock before the next iteration.
+        if (locked) flockSync(thread, "un");
+      } finally {
+        fs.closeSync(thread);
+      }
+    } finally {
+      flockSync(guard, "un");
+    }
   }
   fs.closeSync(guard);
   process.stdout.write(`${JSON.stringify({ acquired, wouldBlock })}\n`);

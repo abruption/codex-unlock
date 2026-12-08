@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs, { readFileSync, statSync } from "node:fs";
-import { chmod, link, mkdir, mkdtemp, rename, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, open, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
@@ -360,6 +360,28 @@ for (const mode of ["verify", "busy"]) {
   });
 }
 
+test("synthetic writer releases its flock while the open file description remains referenced", async (t) => {
+  const value = await emptyLock();
+  t.after(() => rm(value.home, { recursive: true }));
+  const retained = await open(value.path, "r+");
+  try {
+    const writer = spawnSync(process.execPath, [WRITER, "stress", value.path, "2", "3"], {
+      input: "go\n",
+      stdio: ["pipe", "pipe", "pipe", retained.fd],
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    assert.ifError(writer.error);
+    assert.equal(writer.status, 0, writer.stderr);
+    const [ready, evidence] = writer.stdout.trimEnd().split("\n");
+    assert.equal(ready, "ready");
+    assert.deepEqual(JSON.parse(evidence), { acquired: 2, wouldBlock: 0 });
+    assert.equal(guardedProbeOnce(value.path).status, "free");
+  } finally {
+    await retained.close();
+  }
+});
+
 test("bounded coordinated acquire and drop stress has zero probe-induced WouldBlock", async (t) => {
   const value = await emptyLock();
   const child = spawn(process.execPath, [WRITER, "stress", value.path, "10000"], {
@@ -381,6 +403,6 @@ test("bounded coordinated acquire and drop stress has zero probe-induced WouldBl
   const [code] = await exited;
   assert.equal(code, 0);
   const result = JSON.parse(output);
-  assert.equal(result.wouldBlock, 0);
+  assert.equal(result.wouldBlock, 0, JSON.stringify(result));
   assert.ok(result.acquired > 0);
 });
