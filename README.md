@@ -105,6 +105,7 @@ See [Windows scope and download guidance](docs/platform-support.md#windows-diagn
 - [v0.2 migration](docs/v0.2-migration.md) — historical integration baseline
 - [Contributing](CONTRIBUTING.md) and [maintainer releases](docs/maintainer-release.md)
 - [Upstream handoff proposal](docs/upstream-handoff-proposal.md) — design only, not an implemented fallback
+- [Multi-home inventory proposal](https://github.com/abruption/codex-unlock/blob/main/docs/multi-home-discovery-proposal.md) — design only; no discovery command is available
 
 ## License
 
