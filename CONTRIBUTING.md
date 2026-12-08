@@ -68,6 +68,11 @@ upstream design work, not a supported codex-unlock feature. Any future
 integration requires a separate protocol and security review; a failed or
 unsupported handoff must never automatically trigger process termination.
 
+The [multi-home inventory proposal](https://github.com/abruption/codex-unlock/blob/main/docs/multi-home-discovery-proposal.md) is also
+design only. It records the FD-relative traversal, permissions, budgets, output
+contract, and native-platform fixture gates required before runtime adoption;
+existing single-home listing must not be reused as an unbounded discovery walker.
+
 ## Releases
 
 Do not bump versions or edit generated changelog entries in ordinary pull
