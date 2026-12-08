@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import process from "node:process";
+import assert from "node:assert/strict";
+import { chmod, cp, link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import Ajv2020 from "ajv/dist/2020.js";
+
+if (process.platform !== "win32") test("check-install compares identities and does not execute PATH candidates", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-install-test-"));
+  try {
+    const old = join(root, "old/lib/node_modules/codex-unlock");
+    const newer = join(root, "new/lib/node_modules/codex-unlock");
+    const oldBin = join(root, "old/bin");
+    const newBin = join(root, "new/bin");
+    const aliasBin = join(root, "alias/bin");
+    for (const path of [old, newer, oldBin, newBin, aliasBin]) await mkdir(path, { recursive: true });
+    await cp(resolve("dist"), join(old, "dist"), { recursive: true });
+    await chmod(join(old, "dist/entry.js"), 0o755);
+    await symlink(resolve("node_modules"), join(old, "node_modules"));
+    await mkdir(join(newer, "dist"));
+    const marker = join(root, "executed");
+    await writeFile(join(newer, "dist/entry.js"), `#!/bin/sh\n: > '${marker}'\n`, { mode: 0o755 });
+    for (const [path, version] of [[old, "1.0.0"], [newer, "2.0.0"]]) await writeFile(join(path, "package.json"), JSON.stringify({ type: "module", name: "codex-unlock", version, bin: { "codex-unlock": "dist/entry.js" } }));
+    await symlink(join(old, "dist/entry.js"), join(oldBin, "codex-unlock"));
+    await symlink(join(old, "dist/entry.js"), join(aliasBin, "codex-unlock"));
+    await symlink(join(newer, "dist/entry.js"), join(newBin, "codex-unlock"));
+    const run = (path) => spawnSync(process.execPath, [join(old, "dist/entry.js"), "check-install", "--json"], { encoding: "utf8", env: { PATH: path } });
+    const result = run([oldBin, aliasBin, newBin].join(":"));
+    assert.equal(result.status, 0, result.stderr);
+    const parsed = JSON.parse(result.stdout);
+    const schema = JSON.parse(await readFile(resolve("schemas/codex-unlock-check-install-v1.schema.json"), "utf8"));
+    const validate = new Ajv2020({ strict: true, allowUnionTypes: true }).compile(schema);
+    assert.equal(validate(parsed), true, JSON.stringify(validate.errors));
+    assert.equal(parsed.status, "shadowed");
+    assert.deepEqual(parsed.candidates.map((item) => item.version), ["1.0.0", "2.0.0"]);
+    await assert.rejects(import("node:fs/promises").then(({ stat }) => stat(marker)), { code: "ENOENT" });
+    assert.equal(JSON.parse(run(oldBin).stdout).status, "ok");
+    assert.equal(JSON.parse(run(`:${oldBin}:${newBin}`).stdout).status, "unknown");
+    assert.equal(JSON.parse(run(`${newBin}:${oldBin}`).stdout).status, "unknown");
+    const oldBinHop = join(root, "old-bin-hop");
+    const childDir = join(oldBin, "child");
+    await mkdir(childDir);
+    await symlink(childDir, oldBinHop);
+    assert.equal(JSON.parse(run(`${oldBinHop}/..:${newBin}`).stdout).status, "shadowed");
+    const cycle = join(root, "cycle");
+    await mkdir(cycle);
+    await symlink("codex-unlock", join(cycle, "codex-unlock"));
+    assert.equal(JSON.parse(run(`${cycle}:${oldBin}:${newBin}`).stdout).status, "unknown");
+    const dangling = join(root, "dangling");
+    await mkdir(dangling);
+    await symlink("missing-entry", join(dangling, "codex-unlock"));
+    assert.equal(JSON.parse(run(`${dangling}:${oldBin}:${newBin}`).stdout).status, "unknown");
+    const capped = JSON.parse(run(Array(65).fill(oldBin).join(":")).stdout);
+    assert.equal(capped.status, "unknown");
+    assert.equal(capped.truncated, true);
+    const localBin = join(root, "node_modules/.bin");
+    await mkdir(localBin, { recursive: true });
+    const localEntry = join(localBin, "codex-unlock");
+    await symlink(join(old, "dist/entry.js"), localEntry);
+    const local = spawnSync(process.execPath, [localEntry, "check-install", "--json"], {
+      encoding: "utf8", env: { PATH: `${localBin}:${newBin}` },
+    });
+    assert.equal(local.status, 0, local.stderr);
+    assert.equal(JSON.parse(local.stdout).status, "unknown");
+    const linked = join(root, "hard-linked/dist");
+    await mkdir(linked, { recursive: true });
+    await link(join(old, "dist/entry.js"), join(linked, "entry.js"));
+    const linkedBin = join(root, "linked-bin");
+    await mkdir(linkedBin);
+    await symlink(join(linked, "entry.js"), join(linkedBin, "codex-unlock"));
+    const linkedScan = JSON.parse(run(`${oldBin}:${linkedBin}:${newBin}`).stdout);
+    assert.equal(linkedScan.status, "unknown");
+    assert.equal(linkedScan.candidates.length, 3);
+    const invalid = spawnSync(process.execPath, [join(old, "dist/entry.js"), "check-install",
+      "--codex-home", root, "--json"], { encoding: "utf8", env: { PATH: oldBin } });
+    assert.equal(invalid.status, 64);
+    assert.equal(validate(JSON.parse(invalid.stdout)), true, JSON.stringify(validate.errors));
+    await writeFile(join(newer, "package.json"), "broken");
+    const malformed = JSON.parse(run(`${oldBin}:${newBin}`).stdout);
+    assert.equal(malformed.candidates[1].version, null);
+    assert.equal(malformed.status, "unknown");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

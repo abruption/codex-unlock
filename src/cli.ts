@@ -28,6 +28,7 @@ import {
   withClientUpdate,
   type PreparedUpdateAdvisory,
 } from "./update.js";
+import { checkInstall } from "./install.js";
 import { errorText } from "./util.js";
 
 const HELP = `codex-unlock - diagnose and safely release Codex thread writer locks
@@ -37,6 +38,7 @@ Usage:
   codex-unlock inspect <thread-id> [options]
   codex-unlock unlock <thread-id> [options]
   codex-unlock check-update [options]
+  codex-unlock check-install [--json]
 
 Options:
   --json                   Emit machine-readable JSON
@@ -55,8 +57,10 @@ Safety:
   task_complete. Shared app-server and Remote Control owners are refused.
 `;
 
+type RequestedCommand = CommandName | "check-install";
+
 interface ParsedArguments {
-  command: CommandName;
+  command: RequestedCommand;
   threadId?: string;
   json: boolean;
   noUpdateNotice: boolean;
@@ -65,11 +69,11 @@ interface ParsedArguments {
 
 const VALUE_OPTIONS = new Set(["--codex-home", "--stability-ms", "--timeout-ms"]);
 
-function isCommandName(value: string | undefined): value is CommandName {
-  return value === "list" || value === "inspect" || value === "unlock" || value === "check-update";
+function isCommandName(value: string | undefined): value is RequestedCommand {
+  return value === "list" || value === "inspect" || value === "unlock" || value === "check-update" || value === "check-install";
 }
 
-function requestedCommand(argv: string[]): CommandName | null {
+function requestedCommand(argv: string[]): RequestedCommand | null {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (VALUE_OPTIONS.has(argument)) {
@@ -85,12 +89,12 @@ function optionValue(value: string | undefined): string | undefined {
   return value === undefined || value.startsWith("-") ? undefined : value;
 }
 
-function cliError(
-  command: CommandName | null,
+function cliError<T extends RequestedCommand | null>(
+  command: T,
   errorCode: CliErrorCode,
   exitCode: 3 | 64,
   message: string,
-): CliErrorResult {
+): Omit<CliErrorResult, "command"> & { command: T } {
   return {
     schemaVersion: SCHEMA_VERSION,
     command,
@@ -165,12 +169,12 @@ function parseArguments(argv: string[]): ParsedArguments | "help" | "version" {
     return standalone;
   }
   const command = positional.shift();
-  if (command !== "list" && command !== "inspect" && command !== "unlock" && command !== "check-update") {
-    throw new Error("expected command: list, inspect, unlock, or check-update");
+  if (command !== "list" && command !== "inspect" && command !== "unlock" && command !== "check-update" && command !== "check-install") {
+    throw new Error("expected command: list, inspect, unlock, check-update, or check-install");
   }
-  if (command === "check-update") {
-    if (positional.length > 0) throw new Error("check-update does not accept a thread id");
-    if (doctorOptionSeen) throw new Error("check-update does not accept Codex lock options");
+  if (command === "check-update" || command === "check-install") {
+    if (positional.length > 0) throw new Error(`${command} does not accept a thread id`);
+    if (doctorOptionSeen) throw new Error(`${command} does not accept Codex lock options`);
     return { command, json, noUpdateNotice, options };
   }
   if (command === "list") {
@@ -358,6 +362,12 @@ async function main(): Promise<number> {
     parsed = parseArguments(process.argv.slice(2));
   } catch (error) {
     const wantsJson = process.argv.includes("--json");
+    const command = requestedCommand(process.argv.slice(2));
+    if (command === "check-install") {
+      if (wantsJson) console.log(JSON.stringify(cliError("check-install", "invalid_usage", 64, errorText(error)), null, 2));
+      else console.error(`codex-unlock: ${terminalSafe(errorText(error))}\nRun codex-unlock --help for usage.`);
+      return 64;
+    }
     const advisory = prepareAutomaticAdvisory(
       wantsJson,
       process.argv.includes("--no-update-notice"),
@@ -367,7 +377,7 @@ async function main(): Promise<number> {
         JSON.stringify(
           withClientUpdate(
             cliError(
-              requestedCommand(process.argv.slice(2)),
+              command,
               "invalid_usage",
               64,
               errorText(error),
@@ -392,6 +402,25 @@ async function main(): Promise<number> {
   if (parsed === "version") {
     console.log(packageVersion());
     return 0;
+  }
+
+  if (parsed.command === "check-install") {
+    try {
+      const result = await checkInstall();
+      if (parsed.json) console.log(JSON.stringify(result, null, 2));
+      else {
+        console.log(`Current entry: ${printable(result.current.path)} (version: ${printable(result.current.version)})`);
+        console.log(`PATH status: ${result.status}`);
+        for (const candidate of result.candidates) console.log(`  ${printable(candidate.path)} -> ${printable(candidate.canonicalPath)} (version: ${printable(candidate.version)})`);
+        for (const reason of result.incompleteReasons) console.log(`  Unknown: ${printable(reason)}`);
+        console.log("Versions are identified from local manifests; authenticity and integrity are not verified.");
+      }
+      return 0;
+    } catch (error) {
+      if (parsed.json) console.log(JSON.stringify(cliError("check-install", "command_failed", 3, errorText(error)), null, 2));
+      else console.error(`codex-unlock: ${terminalSafe(errorText(error))}`);
+      return 3;
+    }
   }
 
   if (parsed.command === "check-update") {

@@ -1,4 +1,5 @@
 import type {
+  CheckInstallJsonResult,
   CheckUpdateResult,
   Classification,
   ClientUpdate,
@@ -51,6 +52,16 @@ export const checkUpdate: CheckUpdateResult = {
   checkedAt: "2026-09-28T00:00:00Z",
   updateAvailable: false,
   updateCommand: "npm install --global codex-unlock@latest",
+};
+
+export const checkInstall: CheckInstallJsonResult = {
+  schemaVersion: 1,
+  command: "check-install",
+  status: "unknown",
+  current: { path: "/example", version: null },
+  candidates: [],
+  incompleteReasons: ["candidate version unavailable"],
+  truncated: false,
 };
 
 export function describe(result: JsonResult): string {

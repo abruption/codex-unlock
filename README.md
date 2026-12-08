@@ -13,6 +13,11 @@
 
 </div>
 
+For an offline POSIX check of multiple installations on PATH, run
+`codex-unlock check-install` (or add `--json`). The result uses local metadata,
+not package authenticity checks; see the [CLI reference](docs/cli-reference.md#check-install-posix)
+for scan limits and unknown cases.
+
 ## Demo
 
 Find a thread and inspect whether its writer is eligible for safe recovery:

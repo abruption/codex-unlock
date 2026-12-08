@@ -263,3 +263,27 @@ or npm registry installation instead.
 
 See [Contributing](../CONTRIBUTING.md) for development checks and
 [v0.2 migration](v0.2-migration.md) for the historical 0.1.1 integration boundary.
+
+### `check-install` (POSIX)
+
+`codex-unlock check-install [--json]` reports the loaded entry separately from
+executable PATH candidates. It reads local metadata offline and never runs a
+candidate. `shadowed` means the loaded entry is the first identifiable PATH
+candidate and a distinct later candidate has a newer stable version. `ok` means
+no newer identifiable candidate was found in a complete scan; `unknown` means
+the evidence is insufficient. These diagnostic outcomes exit 0; invalid
+arguments exit 64 and unexpected failures exit 3.
+
+Versions are best-effort associations with local package manifests, not proof
+of authenticity, integrity, or safety. Wrappers and malformed, missing, or
+unstable metadata have unknown versions. Source checkouts and npx execution do
+not establish shell lookup. Empty, relative and undecodable PATH components
+make the result unknown. Symlink aliases to the same executable path are
+deduplicated. Distinct executable paths that share one inode leave the
+installation identity ambiguous. The scan considers at most 64 components,
+1,024 UTF-8 bytes per candidate path, and 64 KiB of PATH input. It checks a
+two-second elapsed budget between candidates. A filesystem call blocked in the kernel
+may outlast that budget. Shell aliases, functions, command hashes, and inactive installations
+outside PATH are not inspected. Paths can be sensitive: redact output before
+sharing it. The global `--no-update-notice` flag is accepted and has no effect
+on this offline command. The Windows launcher does not implement this command.

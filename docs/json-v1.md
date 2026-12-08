@@ -246,3 +246,19 @@ and JSON fields for decisions.
 An additive optional root field, such as a future advisory metadata block, is
 backward compatible when it cannot affect lock classification, policy,
 signaling, or the exit code.
+
+### Installation diagnostics
+
+The POSIX opt-in `check-install --json` result has `command: "check-install"`,
+`status` (`ok`, `shadowed`, or `unknown`), `current` (`path`, nullable
+`version`), ordered deduplicated `candidates` (`path`, `canonicalPath`,
+nullable `version`), `incompleteReasons`, and `truncated`. Paths are local and
+may be sensitive. Version identity is inferred from local metadata and does not
+verify package authenticity or integrity. See the [CLI reference](cli-reference.md#check-install-posix)
+for limits and exit codes.
+The schema also reserves `unsupported` for platform refusal. The Windows
+launcher does not dispatch this command.
+TypeScript callers of this opt-in command can use `CheckInstallJsonResult`.
+The [standalone v1 schema](../schemas/codex-unlock-check-install-v1.schema.json)
+validates both success and structured errors for this command. Existing callers
+retain the same exhaustive `JsonResult` union and core v1 schema.

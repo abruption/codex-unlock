@@ -26,6 +26,22 @@ export interface ClientUpdate {
   updateCommand: string;
 }
 
+export interface InstallCandidate {
+  path: string;
+  canonicalPath: string;
+  version: string | null;
+}
+
+export interface CheckInstallResult {
+  schemaVersion: typeof SCHEMA_VERSION;
+  command: "check-install";
+  status: "ok" | "shadowed" | "unknown" | "unsupported";
+  current: { path: string; version: string | null };
+  candidates: InstallCandidate[];
+  incompleteReasons: string[];
+  truncated: boolean;
+}
+
 export interface CheckUpdateResult {
   schemaVersion: typeof SCHEMA_VERSION;
   command: "check-update";

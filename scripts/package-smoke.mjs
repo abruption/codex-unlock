@@ -206,6 +206,7 @@ try {
     "dist/doctor.js",
     "dist/entry.js",
     "dist/inspection.js",
+    "dist/install.js",
     "dist/json-types.d.ts",
     "dist/lock.js",
     "dist/native-coordination.js",
@@ -232,6 +233,7 @@ try {
     "docs/v0.2-migration.md",
     "npm-shrinkwrap.json",
     "package.json",
+    "schemas/codex-unlock-check-install-v1.schema.json",
     "schemas/codex-unlock-v1.schema.json",
   ].sort();
   assert.deepEqual(
@@ -378,6 +380,16 @@ try {
     await npm(["exec", "--offline", "--", "codex-unlock", "--help"], installDirectory),
     /codex-unlock/,
   );
+  if (process.platform !== "win32") {
+    const installDiagnostic = JSON.parse(await npm(
+      ["exec", "--offline", "--", "codex-unlock", "check-install", "--json"],
+      installDirectory,
+    ));
+    assert.equal(installDiagnostic.command, "check-install");
+    assert.equal(installDiagnostic.schemaVersion, 1);
+    assert.equal(installDiagnostic.current.version, manifest.version);
+    assert.equal(installDiagnostic.status, "unknown");
+  }
   const emptyHome = join(directory, "empty-home");
   mkdirSync(emptyHome);
   const jsonOutput = await npm(
