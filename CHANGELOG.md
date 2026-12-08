@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/abruption/codex-unlock/compare/v0.5.0...v0.6.0) (2026-12-08)
+
+
+### Features
+
+* **install:** diagnose PATH-shadowed installations ([#210](https://github.com/abruption/codex-unlock/issues/210)) ([1f73785](https://github.com/abruption/codex-unlock/commit/1f737854e61228cf45814a3844695ba5ae032463))
+
+
+### Bug Fixes
+
+* **deps-dev:** bump minimatch to 11.0.10 ([#207](https://github.com/abruption/codex-unlock/issues/207)) ([d51311d](https://github.com/abruption/codex-unlock/commit/d51311dcc1072c70d0585e01b593db41d0fb16ee))
+
 ## [0.5.0](https://github.com/abruption/codex-unlock/compare/v0.4.10...v0.5.0) (2026-12-02)
 
 
