@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { URL } from "node:url";
 
 import { runWindows } from "../dist/windows-entry.js";
 import { qualifiedArtifact } from "../scripts/verify-qualified-npm-artifact.mjs";
@@ -54,10 +55,16 @@ test("publication selects only the retained artifact of the exact successful can
     id: 123, path: ".github/workflows/release-please.yml", head_repository: { full_name: "abruption/codex-unlock" },
     head_sha: sourceSha, head_branch: "main", event: "push", status: "completed", conclusion: "success",
   };
+  const workflow = readFileSync(new URL("../.github/workflows/windows-npm-smoke.yml", import.meta.url), "utf8");
+  const matrix = workflow.match(/^\s+node: (\[.*\])$/m);
+  const jobName = workflow.match(/^\s+name: (.*\$\{\{ matrix\.node \}\}.*)$/m);
+  assert.ok(matrix, "the Windows smoke matrix is required");
+  assert.ok(jobName, "the Windows smoke job name must include the matrix version");
+  const names = ["build-release", ...JSON.parse(matrix[1]).map((node) =>
+    `windows-smoke / ${jobName[1].replace("${{ matrix.node }}", node)}`)];
   const jobs = {
-    total_count: 4, jobs: ["build-release", ...["22.23.4", "24.22.1", "26.13.1"]
-      .map((node) => `windows-smoke / Windows npm install (Node ${node})`)]
-      .map((name) => ({ name, conclusion: "success" })),
+    total_count: names.length,
+    jobs: names.map((name) => ({ name, conclusion: "success" })),
   };
   const artifacts = { total_count: 1, artifacts: [{ id: 456, name: "npm-release", expired: false }] };
   const valid = { runId: "123", sourceSha, approvalSha, version: "0.5.0", run, jobs, artifacts };

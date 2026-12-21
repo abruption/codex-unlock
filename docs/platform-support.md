@@ -14,9 +14,15 @@ The minimum supported versions are **22.23.4** and **24.22.1** from the
 [October 2026 security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases),
 and **26.13.1** from the
 [November 2026 security release](https://nodejs.org/en/blog/release/v26.13.1).
-CI tests the minimum and latest release on each supported line. The automated
-npm release workflow uses Node.js 24.22.1. To receive Node security updates,
-upgrade Node itself.
+CI tests a pinned security baseline and the latest release on each supported
+line. The pinned baselines are **22.24.0** and **24.24.0** from the
+[December 2026 security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases),
+and **26.15.1** from the
+[December Node.js 26 follow-up](https://nodejs.org/en/blog/release/v26.15.1).
+The current compatibility matrix starts at these CI pins. The published
+runtime minimums remain the earlier versions listed above.
+The automated npm release workflow uses Node.js 24.24.0. To receive Node
+security updates, upgrade Node itself.
 
 On Linux, official Node.js 26 binaries link to `libatomic`. If Node reports
 that the library is missing, install it with your distribution's package
@@ -28,10 +34,10 @@ The `supported-tests` CI gate requires every combination below to pass:
 
 | Operating system | Architecture | GitHub runner | Node.js |
 |---|---|---|---|
-| Ubuntu 24.04 | x64 | `ubuntu-24.04` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
-| Ubuntu 24.04 | arm64 | `ubuntu-24.04-arm` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
-| macOS 15 | x64 | `macos-15-intel` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
-| macOS 15 | arm64 | `macos-15` | 22.23.4, latest 22.x, 24.22.1, latest 24.x, 26.13.1, latest 26.x |
+| Ubuntu 24.04 | x64 | `ubuntu-24.04` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
+| Ubuntu 24.04 | arm64 | `ubuntu-24.04-arm` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
+| macOS 15 | x64 | `macos-15-intel` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
+| macOS 15 | arm64 | `macos-15` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
 
 These explicit labels and architectures follow GitHub's
 [hosted-runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
