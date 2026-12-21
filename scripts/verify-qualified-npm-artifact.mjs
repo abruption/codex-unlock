@@ -6,7 +6,7 @@ import process from "node:process";
 const repository = "abruption/codex-unlock";
 const requiredJobs = [
   "build-release",
-  ...["22.23.4", "24.22.1", "26.13.1"].map((node) => `Windows npm install (Node ${node})`),
+  ...["22.24.0", "24.24.0", "26.15.1"].map((node) => `Windows npm install (Node ${node})`),
 ];
 
 export function qualifiedArtifact({ runId, sourceSha, approvalSha, version, run, jobs, artifacts }) {
