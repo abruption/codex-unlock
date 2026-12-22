@@ -47,7 +47,7 @@ jobs:
           OPERATION: ${{ inputs.mode }}
           IMMUTABLE_POLICY_CONFIRMED: ${{ inputs.immutable_policy_confirmed }}
         run: node scripts/windows-prerelease-cli.mjs preflight
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         if: ${{ steps.preflight.outputs.run_release_please == 'true' }}
         with:
