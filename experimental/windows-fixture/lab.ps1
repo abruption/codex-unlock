@@ -147,6 +147,7 @@ function Read-AgentLine($a, [int]$cap) {
 
 function Send-AgentLine($a, [string]$text) {
     if ($a.Stalled -or $a.Exited) { return $false }
+    if ($text -eq 'exit' -and -not (Test-ExitLineAllowed $a)) { return $false }
     $bytes = $Utf8.GetBytes($text + "`n")
     try {
         $stream = $a.Proc.StandardInput.BaseStream
@@ -162,10 +163,13 @@ function Send-AgentLine($a, [string]$text) {
     $true
 }
 
+function Test-FixturePid($processId) {
+    (($processId -is [int] -or $processId -is [long]) -and $processId -gt 0 -and $processId -le [int]::MaxValue)
+}
+
 function Test-Instance($processId, $start) {
     # FILETIME values are larger than the exact integer range of a double.
-    (($processId -is [int] -or $processId -is [long]) -and $processId -gt 0 -and
-        $processId -le [int]::MaxValue -and ($start -is [int] -or $start -is [long]) -and $start -gt 0)
+    ((Test-FixturePid $processId) -and ($start -is [int] -or $start -is [long]) -and $start -gt 0)
 }
 
 function Test-AgentReady($packet, $processId, $start) {
@@ -174,7 +178,7 @@ function Test-AgentReady($packet, $processId, $start) {
         $packet.pid -eq $processId -and $packet.start -eq $start)
 }
 
-function Start-Agent([string]$name) {
+function Start-Agent([string]$name, [switch]$EofOnly) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $PSHOME 'powershell.exe'
     $psi.Arguments = '-NoProfile -NonInteractive -File "' + $PSCommandPath + '" -Role agent -Root "' + $Scratch + '"'
@@ -187,7 +191,7 @@ function Start-Agent([string]$name) {
     $p = [System.Diagnostics.Process]::Start($psi)
     # Drain stderr for the whole lifetime so a full pipe cannot block the agent.
     $a = [pscustomobject]@{ Name = $name; Proc = $p; Pending = $null; Stalled = $false; Pid = $p.Id; Start = $null
-        StdErr = $p.StandardError.ReadToEndAsync(); Exited = $false }
+        StdErr = $p.StandardError.ReadToEndAsync(); Exited = $false; EofOnly = [bool]$EofOnly }
     $Agents.Add($a)
     $ready = Read-AgentLine $a $ReadyBudgetMs
     if ($null -eq $ready) { throw "agent $name did not report ready" }
@@ -209,9 +213,13 @@ function Invoke-Agent($a, [string[]]$argv) {
 # Normal shutdown only: "exit", close stdin, bounded wait. A stalled agent gets
 # no write; its stdin is closed so EOF ends it. A process that does not exit is
 # reported as still running; it is never killed.
+function Test-ExitLineAllowed($a) {
+    ($a.EofOnly -is [bool] -and -not $a.EofOnly)
+}
+
 function Stop-Agent($a) {
     if ($a.Exited) { return }
-    Send-AgentLine $a 'exit' | Out-Null
+    if (Test-ExitLineAllowed $a) { Send-AgentLine $a 'exit' | Out-Null }
     try { $a.Proc.StandardInput.BaseStream.Dispose() } catch { }
     if ($a.Proc.WaitForExit((Remaining $WaitBudgetMs))) {
         $a.Exited = $true
@@ -275,15 +283,128 @@ function Get-RmRole($entry, $controls) {
     'other'
 }
 
+function Test-FixtureReply($reply) {
+    ($reply -is [pscustomobject] -and $reply.ok -is [bool] -and $reply.ok -and
+        -not $reply.PSObject.Properties['exception'] -and -not $reply.PSObject.Properties['win32'] -and
+        -not $reply.PSObject.Properties['complete'] -and -not $reply.PSObject.Properties['error'])
+}
+
+function Test-ReleaseOpen($opened) {
+    if (-not (Test-FixtureReply $opened) -or $opened.fileId -isnot [string] -or
+        $opened.fileId -cnotmatch '\A[0-9a-f]{16}:[0-9a-f]{32}\z' -or $opened.fileId -match ':(0{32}|f{32})$') {
+        return $false
+    }
+    foreach ($field in 'tagWin32', 'idWin32', 'reparseTag', 'attributes') {
+        $v = $opened.$field
+        if (($v -isnot [int] -and $v -isnot [long]) -or $v -lt 0 -or $v -gt [uint32]::MaxValue) { return $false }
+        if ($field -ne 'attributes' -and $v -ne 0) { return $false }
+    }
+    (($opened.attributes -band 0x410) -eq 0)
+}
+
+function Test-ReleaseSample($sample, $state) {
+    if (-not (Test-FixtureReply $sample) -or
+        $sample.state -isnot [string] -or $sample.state -cne $state -or
+        ($sample.bytes -isnot [int] -and $sample.bytes -isnot [long]) -or $sample.bytes -lt 1 -or $sample.bytes -gt 4096 -or
+        $sample.sha256 -isnot [string] -or $sample.sha256 -cnotmatch '\A[0-9a-f]{64}\z') { return $false }
+    $seen = @{}
+    foreach ($key in 'directoryId', 'guardId', 'threadId', 'transcriptId') {
+        $id = $sample.$key
+        if ($id -isnot [string] -or $id -cnotmatch '\A[0-9a-f]{16}:[0-9a-f]{32}\z' -or
+            $id -match ':(0{32}|f{32})$' -or $seen.ContainsKey($id)) { return $false }
+        $seen[$id] = $true
+    }
+    $true
+}
+
+function Test-CompletedBytes($sample) {
+    ($sample.bytes -eq 56 -and $sample.sha256 -ceq '0bf0993e618ef91db92d0012cb5be167a0aa4635d53e5bda692c3b7be531795f')
+}
+
+function Get-ReleaseVerdict($before, $exitRecord, $first, $settled) {
+    if (-not (Test-ReleaseSample $before 'held') -or $exitRecord -isnot [pscustomobject] -or
+        $exitRecord.stdinEof -isnot [bool] -or -not $exitRecord.stdinEof -or
+        $exitRecord.sameInstance -isnot [bool] -or -not $exitRecord.sameInstance -or
+        $exitRecord.exitCode -isnot [int]) { return 'incomplete' }
+    if ($exitRecord.exitCode -ne 0 -or -not (Test-CompletedBytes $before)) { return 'mismatch' }
+    foreach ($sample in $first, $settled) {
+        if (-not (Test-ReleaseSample $sample 'free')) {
+            if (Test-ReleaseSample $sample 'held') { return 'mismatch' }
+            return 'incomplete'
+        }
+        if (-not (Test-CompletedBytes $sample)) { return 'mismatch' }
+        foreach ($key in 'directoryId', 'guardId', 'threadId', 'transcriptId') {
+            if ($sample.$key -cne $before.$key) { return 'mismatch' }
+        }
+    }
+    'match'
+}
+
+function Measure-FixtureEof($prober) {
+    # Do not reuse the E3 exit-line control or count cleanup as an action.
+    $verdict = 'incomplete'
+    $observed = [pscustomobject]@{ stdinEof = $false; sameInstance = $false; exitCode = $null; responses = 0 }
+    try {
+        $dir = New-LockDir 'w5'
+        $rollout = Join-Path (Split-Path -Parent $dir) 'completed.jsonl'
+        $bytes = $Utf8.GetBytes('{"type":"event_msg","payload":{"type":"task_complete"}}' + "`n")
+        $out = [IO.File]::Open($rollout, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $out.Write($bytes, 0, $bytes.Length) } finally { $out.Dispose() }
+        $holder = Start-Agent 'eof-holder' -EofOnly
+        $opened = Invoke-Agent $holder @('open', 't', (Join-Path $dir $ThreadName), 'rwd', 'nofollow')
+        if (-not (Test-ReleaseOpen $opened)) { return }
+        $locked = Invoke-Agent $holder @('lock', 't', 'rust')
+        if (-not (Test-FixtureReply $locked) -or $locked.locked -isnot [bool] -or -not $locked.locked) { return }
+        $before = Invoke-Agent $prober @('release-sample', $ThreadName, $opened.fileId)
+        if (-not (Test-ReleaseSample $before 'held') -or -not (Test-CompletedBytes $before) -or
+            $before.threadId -cne $opened.fileId -or
+            $holder.Proc.HasExited -or [WinLockLab]::StartFiletime($holder.Proc) -ne $holder.Start) { return }
+        $sampleArgs = @('release-recheck', $ThreadName, $before.threadId, $before.directoryId,
+            $before.guardId, $before.transcriptId)
+        $holder.Proc.StandardInput.BaseStream.Dispose()
+        $observed.stdinEof = $true
+        if (-not $holder.Proc.WaitForExit((Remaining $WaitBudgetMs))) { return }
+        $holder.Exited = $true
+        $observed.sameInstance = [WinLockLab]::StartFiletime($holder.Proc) -eq $holder.Start
+        $observed.exitCode = $holder.Proc.ExitCode
+        if (-not $observed.sameInstance) { return }
+        $first = Invoke-Agent $prober $sampleArgs
+        if ($null -ne $first) { $observed.responses++ }
+        # Retain a measured mismatch even if no settle budget remains.
+        $verdict = Get-ReleaseVerdict $before $observed $first $null
+        if ((Remaining 200) -lt 200) { return }
+        Start-Sleep -Milliseconds 200
+        $settled = Invoke-Agent $prober $sampleArgs
+        if ($null -ne $settled) { $observed.responses++ }
+        $verdict = Get-ReleaseVerdict $before $observed $first $settled
+    } catch {
+        $verdict = 'error'
+    } finally {
+        $Results.Add([pscustomobject]@{
+            scenario = 'W5'; step = 'synthetic_stdin_eof'; safeToUnlock = $false
+            expect = @{ sameInstance = $true; exitCode = 0; state = 'free_twice'; unchanged = $true }
+            observed = $observed; verdict = $verdict
+        })
+    }
+}
+
 function Label-Rm($observed) {
-    if ($null -eq $observed -or $observed.ok -ne $true -or $observed.complete -ne $true) { return $observed }
+    if ($null -eq $observed) { return $null }
+    if (($observed.ok -is [bool] -and -not $observed.ok) -or
+        ($observed.complete -is [bool] -and -not $observed.complete)) { return $observed }
+    if ($observed.ok -isnot [bool] -or $observed.complete -isnot [bool] -or
+        $observed.PSObject.Properties['exception'] -or $observed.PSObject.Properties['win32'] -or
+        $observed.PSObject.Properties['error'] -or $observed.PSObject.Properties['interpretation'] -or
+        $observed.processes -isnot [array]) {
+        return [pscustomobject]@{ ok = $false; complete = $false; reason = 'invalid_opener_list' }
+    }
     $controls = @([pscustomobject]@{ Name = 'orchestrator'; Pid = $PID; Start = $SelfStart }) + $Agents.ToArray()
     $seen = @{}
     foreach ($p in @($observed.processes)) {
-        if ($p -isnot [pscustomobject]) {
+        if ($p -isnot [pscustomobject] -or $p.PSObject.Properties['role'] -or -not (Test-FixturePid $p.pid)) {
             return [pscustomobject]@{ ok = $false; complete = $false; reason = 'malformed_opener' }
         }
-        if (Test-Instance $p.pid $p.startFiletime) { $seen[[string]$p.pid]++ }
+        $seen[[string]$p.pid]++
     }
     foreach ($p in @($observed.processes)) {
         $role = Get-RmRole $p $controls
@@ -451,6 +572,8 @@ try {
     # The orchestrator still holds a handle to C, so the process object stays
     # openable; liveness must come from waiting on the probe's own handle.
     Record 'identity' 'after_exit' @{ state = 'exited' } (Invoke-Agent $P @('procid', "$($C.Pid)", "$($C.Start)"))
+
+    Measure-FixtureEof $P
 }
 catch {
     $OrchestratorFailed = $true

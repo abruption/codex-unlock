@@ -392,7 +392,7 @@ version, binary SHA-256, token integrity and a disposable `CODEX_HOME`.
 | --- | --- | --- |
 | Source verifier for the listed digests, anchors and literal searches | **Implementable now (done)** | Section 9; does not validate every paraphrase or causal claim |
 | W4 synthetic records H4.1, H4.2, H4.5, H4.6 with fixture holders and openers | Implementable now (needs a Windows host run) | Extends `experimental/windows-fixture/`; output stays `opener_candidates_only`/`unknown` |
-| W5 synthetic R1-style verification (fixture owner exits on EOF; V1-V6 checked against fixture files) | Implementable now (needs a Windows host run) | Proves the verifier and harness only, not Codex behavior |
+| W5 synthetic R1-style verification | [EOF fixture](../experimental/windows-fixture/README.md#synthetic-eof-verification) and pure comparisons implemented, Windows host run pending | Samples exit, file identity, guarded reacquisition and transcript stability. V3 missing-name distinction, V5 opener changes, V6 action instrumentation, races and real Codex behavior remain unverified |
 | R1/R3 observe-only verification against a real pinned Codex in a disposable `CODEX_HOME` | Implementable after W7 | No request is sent to the owner |
 | H4.3 attesting fixture | Implementable now as a synthetic model | Exercises claim-binding checks with unresolved prerequisites explicitly modelled; does not satisfy W4 |
 | `owner_bound_claim` against real Codex | **Proposal; blocked** | Needs endpoint/binding/nonce work (section 7); sole holder remains unproven |

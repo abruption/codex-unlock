@@ -9,6 +9,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
@@ -53,6 +54,17 @@ public static class WinLockLab
 
     [StructLayout(LayoutKind.Sequential)]
     struct FILE_ID_INFO { public ulong VolumeSerialNumber; public ulong IdLow; public ulong IdHigh; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FILE_STANDARD_INFO
+    {
+        public long AllocationSize, EndOfFile;
+        public uint Links;
+        public byte DeletePending, Directory;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "GetFileInformationByHandleEx")]
+    static extern bool GetStandardInfo(SafeFileHandle h, int cls, out FILE_STANDARD_INFO info, uint size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls,
@@ -295,6 +307,106 @@ public static class WinLockLab
         }
     }
 
+    // W5 is a distinct private fixture. Failure to sample any required
+    // identity invalidates the whole observation, including a free probe.
+    static string CheckedId(SafeFileHandle h, bool directory)
+    {
+        FILE_STANDARD_INFO std;
+        FILE_ID_INFO id;
+        int error;
+        if (h.IsInvalid || IsReparse(h, out error) ||
+            !GetStandardInfo(h, 1, out std, (uint)Marshal.SizeOf(typeof(FILE_STANDARD_INFO))) ||
+            std.DeletePending != 0 || (std.Directory != 0) != directory || (!directory && std.Links != 1) ||
+            !GetFileIdInfo(h, 18, out id, (uint)Marshal.SizeOf(typeof(FILE_ID_INFO))) ||
+            (id.IdLow == 0 && id.IdHigh == 0) || (id.IdLow == ulong.MaxValue && id.IdHigh == ulong.MaxValue))
+            throw new InvalidOperationException("fixture identity unavailable");
+        return id.VolumeSerialNumber.ToString("x16") + ":" + id.IdHigh.ToString("x16") + id.IdLow.ToString("x16");
+    }
+
+    static string TranscriptEvidence(string path, string expected)
+    {
+        // The transcript is separate from the locked file. Bound the read,
+        // deny concurrent writes/deletion and never request write access.
+        using (var h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, IntPtr.Zero, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+        {
+            string id = CheckedId(h, false);
+            if (expected != null && id != expected) throw new InvalidDataException("transcript replaced");
+            using (var input = new FileStream(h, FileAccess.Read))
+            using (var sha = SHA256.Create())
+            {
+                long length = input.Length;
+                if (length <= 0 || length > 4096) throw new InvalidDataException("fixture size");
+                byte[] bytes = new byte[(int)length];
+                int offset = 0;
+                while (offset < bytes.Length)
+                {
+                    int n = input.Read(bytes, offset, bytes.Length - offset);
+                    if (n <= 0) throw new EndOfStreamException();
+                    offset += n;
+                }
+                if (input.Length != length || CheckedId(h, false) != id)
+                    throw new InvalidDataException("fixture changed");
+                string digest = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+                return "\"transcriptId\":" + J(id) + ",\"bytes\":" + length + ",\"sha256\":" + J(digest);
+            }
+        }
+    }
+
+    static string ReleaseSample(string dir, string leaf, string transcript, string expectedThread,
+        string expectedDirectory, string expectedGuard, string expectedTranscript)
+    {
+        string guardPath = Path.Combine(dir, ".coordination.lock");
+        string threadPath = Path.Combine(dir, leaf);
+        string directoryId, guardId, threadId, state;
+        int error;
+        using (var d = CreateFileW(dir, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+        {
+            directoryId = CheckedId(d, true);
+            if (expectedDirectory != null && directoryId != expectedDirectory)
+                throw new InvalidDataException("directory replaced");
+            using (var guard = OpenRaw(guardPath, "rw", true, out error))
+            {
+                guardId = CheckedId(guard, false);
+                if (expectedGuard != null && guardId != expectedGuard)
+                    throw new InvalidDataException("coordinator replaced");
+                int g = TryLock(guard, "rust");
+                if (g != 0) return Err(g);
+                int released;
+                try
+                {
+                    if (directoryId != DirFileId(dir)) throw new InvalidDataException("parent changed");
+                    using (var t = OpenRaw(threadPath, "rwd", true, out error))
+                    {
+                        threadId = CheckedId(t, false);
+                        if (threadId != expectedThread) throw new InvalidDataException("thread replaced");
+                        int r = TryLock(t, "rust");
+                        if (r == 0)
+                        {
+                            if (Unlock(t, "rust") != 0) throw new InvalidOperationException("probe release failed");
+                            state = "free";
+                        }
+                        else if (r == ERROR_LOCK_VIOLATION) state = "held";
+                        else throw new InvalidOperationException("probe failed");
+                        using (var named = OpenRaw(threadPath, "rwd", true, out error))
+                        {
+                            if (threadId != CheckedId(named, false) || threadId != CheckedId(t, false))
+                                throw new InvalidDataException("thread changed");
+                        }
+                    }
+                    if (directoryId != DirFileId(dir) || guardId != CheckedId(guard, false))
+                        throw new InvalidDataException("coordinator changed");
+                }
+                finally { released = Unlock(guard, "rust"); }
+                if (released != 0) return Err(released);
+            }
+        }
+        // The guard is no longer held during transcript I/O or reporting.
+        return Ok("\"state\":" + J(state) + ",\"directoryId\":" + J(directoryId) + ",\"guardId\":" + J(guardId) +
+            ",\"threadId\":" + J(threadId) + "," + TranscriptEvidence(transcript, expectedTranscript));
+    }
+
     static uint Attributes(SafeFileHandle h)
     {
         FILE_ATTRIBUTE_TAG_INFO tag;
@@ -520,6 +632,21 @@ public static class WinLockLab
                     var files = new string[a.Length - 1];
                     for (int i = 0; i < files.Length; i++) files[i] = Scoped(a[i + 1]);
                     return RmList(files);
+                }
+                case "release-sample": // W5, baseline bound to the synthetic holder's file ID
+                case "release-recheck": // subsequent probes require every original identity
+                {
+                    bool recheck = a[0] == "release-recheck";
+                    if (a.Length != (recheck ? 6 : 3)) return Err(87);
+                    string home = Scoped(Path.Combine(Root, "w5"));
+                    using (var d = CreateFileW(home, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+                    {
+                        CheckedId(d, true);
+                        return ReleaseSample(Path.Combine(home, "thread-writer-locks"), Leaf(a[1]),
+                            Path.Combine(home, "completed.jsonl"), a[2], recheck ? a[3] : null,
+                            recheck ? a[4] : null, recheck ? a[5] : null);
+                    }
                 }
                 case "procid": // procid <pid> <expectedStartFiletime>
                     return ProcessIdentity(int.Parse(a[1]), long.Parse(a[2]));

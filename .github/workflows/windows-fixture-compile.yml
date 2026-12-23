@@ -119,7 +119,7 @@ jobs:
             }
           }
           Write-Output 'C# declarations compiled; no fixture or native API method was called.'
-      - name: Check synthetic process bindings without starting the fixture
+      - name: Check synthetic process and release evidence without starting the fixture
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
