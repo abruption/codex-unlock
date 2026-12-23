@@ -1,12 +1,10 @@
 # Handoff: proposed follow-ups outside this directory
 
-Sections 1 and 2 propose follow-ups outside this directory. The research CI
-in section 3 is integrated; product policy changes remain proposals only.
-`docs/macos-owner-contract.md`, `experimental/127-macos-contract/` and
-`experimental/127-macos-prerequisites/` were read and left unchanged. Nothing
-here reproduces a real Codex process or a wrong signal to a real PID.
+The decision record now incorporates section 1. Section 2 remains a proposal.
+The research CI in section 3 is integrated. These observations do not
+reproduce a real Codex process or a wrong signal to a real PID.
 
-## 1. `docs/macos-owner-contract.md` (proposal)
+## 1. `docs/macos-owner-contract.md` (integrated observations)
 
 Section 4, gap table:
 
@@ -64,9 +62,12 @@ the PR checks for the result at each revision.
   permission and checkout pinned to the same SHA as the existing macOS
   workflow.
 - Steps: the deterministic tests of this directory and of
-  `127-macos-contract`, then one measurement run.
-- Summary: the SHA-256 of the raw result plus `visibility.py --summarize`
-  output.
+  `127-macos-contract`, followed by separate visibility and inheritance
+  measurements. The latter requires no pending diagnostics. The two runs
+  have independent private output.
+- The visibility summary includes a raw-result SHA-256 and allowlisted
+  `visibility.py --summarize` output. The inheritance wrapper prints only
+  status flags, list counts and a digest, or a fixed failure stage.
 - Privacy: the measurement prints an allowlisted public summary. Actor and
   test diagnostics stay private; test steps print fixed pass/fail status.
   Raw results and logs are not uploaded.

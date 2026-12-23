@@ -27,6 +27,13 @@ Results are reported in three parts:
 Any mismatch, invalid scan or incomplete wait exits nonzero and keeps the
 fixture directory.
 
+The macOS visibility workflow invokes `ci_inherit.py` after its deterministic
+tests. The wrapper checks the lab exit code and result independently. It
+also requires an empty `pending_diagnostics` list, which standalone `ok`
+does not explicitly test. Raw stdout, stderr and JSON remain under the
+private runner temporary root. Only a fixed failure stage or bounded status
+flags, counts and a digest are printed.
+
 Framing and parsing: actor output is read from the raw FD with newline
 framing, a fixed deadline, and per-line and per-stream byte caps. A partial
 line is never returned as an event. A malformed event or an unexpected event

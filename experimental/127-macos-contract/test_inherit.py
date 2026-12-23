@@ -7,6 +7,7 @@ Uses only finite synthetic children started here. No signals are sent.
 """
 
 import copy
+import io
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_inherit  # noqa: E402
 import inherit  # noqa: E402
 
 ROOT = os.environ.get("RESEARCH_TMP_ROOT")
@@ -30,6 +32,59 @@ def scratch():
     path = Path(tempfile.mkdtemp(prefix="codex-127-test-", dir=ROOT))
     path.chmod(0o700)
     return path
+
+
+class CiGateTest(unittest.TestCase):
+    def test_invocation_keeps_failures_and_raw_actor_diagnostics_private(self):
+        root = scratch()
+        self.addCleanup(shutil.rmtree, root)
+        valid = dict(ok=True, collected=True, measured=True, pending_diagnostics=[],
+                     failures=[], incomplete=[], errors=[], mismatches=[], private="private-marker")
+        for raw, code, expected in [(json.dumps(valid), 0, 0), (json.dumps(valid), 1, 1),
+                                    (None, 0, 1), ("private-marker", 0, 1), ("[]", 0, 1)]:
+            def start(argv, **kwargs):
+                if raw is not None:
+                    Path(argv[-1]).write_text(raw)
+                kwargs["stderr"].write(b"private-marker")
+                kwargs["stdout"].write(b"private-marker")
+                child = mock.Mock()
+                child.wait.return_value = code
+                return child
+
+            with mock.patch.dict(os.environ, RUNNER_TEMP=str(root)), \
+                    mock.patch.object(ci_inherit.subprocess, "Popen", side_effect=start), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(ci_inherit.main(), expected)
+                self.assertEqual(json.loads(stdout.getvalue())["passed"], expected == 0)
+                self.assertNotIn("private-marker", stdout.getvalue())
+                self.assertEqual(stderr.getvalue(), "")
+
+    def test_only_complete_clean_results_pass(self):
+        result = dict(ok=True, collected=True, measured=True, pending_diagnostics=[],
+                      failures=[], incomplete=[], errors=[], mismatches=[], private="private-marker")
+        raw = json.dumps(result).encode()
+        self.assertTrue(ci_inherit.summarize(raw, 0)["passed"])
+        self.assertFalse(ci_inherit.summarize(raw, 1)["passed"])
+        for key in ("ok", "collected", "measured", "pending_diagnostics",
+                    "failures", "incomplete", "errors", "mismatches"):
+            for value in (None, 1, ["private-marker"]):
+                public = ci_inherit.summarize(json.dumps({**result, key: value}).encode(), 0)
+                self.assertFalse(public["passed"])
+                self.assertNotIn("private-marker", json.dumps(public))
+
+    def test_setup_and_redirection_errors_keep_paths_private(self):
+        root = scratch()
+        self.addCleanup(shutil.rmtree, root)
+        for target, stage in (("tempfile.mkdtemp", "setup"), ("pathlib.Path.open", "capture"),
+                              ("subprocess.Popen", "measurement")):
+            with mock.patch.dict(os.environ, RUNNER_TEMP=str(root)), \
+                    mock.patch(target, side_effect=OSError("private-marker")), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(ci_inherit.main(), 1)
+                self.assertEqual(json.loads(stdout.getvalue()), {"stage": stage, "passed": False})
+                self.assertEqual(stderr.getvalue(), "")
 
 
 class FramedTest(unittest.TestCase):

@@ -3,7 +3,8 @@
 Unpublished research for [#127](https://github.com/abruption/codex-unlock/issues/127).
 It is outside the npm `files` list and is not run by `npm test`. It changes no
 runtime behavior, JSON output or signal path, and it applies no filter in
-`src/`. Proposed changes to the decision record are in [HANDOFF.md](HANDOFF.md).
+`src/`. The [decision record](../../docs/macos-owner-contract.md) now
+includes these observations. [HANDOFF.md](HANDOFF.md) lists open policy choices.
 
 `visibility.py` starts only its own same-user actors on fresh fixture files in
 a private scratch directory. It never touches a Codex home or a Codex process.
