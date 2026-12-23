@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   rename,
+  rm,
   symlink,
   unlink,
   writeFile,
@@ -27,6 +28,7 @@ import {
   unlockThread,
 } from "../dist/doctor.js";
 import { LEASE_DIRECTORY_NAME, acquireUnlockLease } from "../dist/coordination.js";
+import { lockFilesOpenedByProcess } from "../dist/process.js";
 import { formatInspectionEvidence } from "./helpers/inspection-evidence.mjs";
 import {
   DIAGNOSTIC_OVERRIDE,
@@ -147,6 +149,57 @@ test("refuses an owner that holds native locks across Codex homes", async (t) =>
     ),
   );
   assert.ok(inspection.blockers.includes("owner_holds_other_thread_locks"));
+});
+
+test("a sole lock in a renamed symlink target retains the requested path", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "codex-renamed-locks-"));
+  const target = join(home, "codex-locks");
+  await mkdir(target);
+  await symlink(target, join(home, "thread-writer-locks"));
+  const value = await fixture("task_complete", { codexHome: home });
+  t.after(async () => {
+    await stopChild(value.child);
+    await rm(home, { recursive: true });
+  });
+
+  const result = await inspectThread(THREAD_ID, value.options);
+  assert.equal(result.lock.probe.status, "held");
+  assert.deepEqual(result.ownerLockFiles, [value.lockPath]);
+  assert.equal(result.safeToUnlock, true, result.blockers.join(","));
+  assert.equal(value.child.exitCode, null);
+  assert.equal(value.child.signalCode, null);
+});
+
+test("an extra lock in a renamed symlink target refuses before SIGTERM", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "codex-other-locks-"));
+  const target = join(root, "codex-locks");
+  const otherHome = join(root, "other");
+  await mkdir(target);
+  await mkdir(otherHome);
+  await symlink(target, join(otherHome, "thread-writer-locks"));
+  const second = await otherLockPath(root);
+  const marker = join(root, "signal-received");
+  const value = await fixture("task_complete", {
+    codexHome: join(root, "home"),
+    additionalLockPaths: [second],
+    ownerEnv: { CODEX_FIXTURE_SIGTERM_MARKER: marker },
+  });
+  t.after(async () => {
+    await stopChild(value.child);
+    await rm(root, { recursive: true });
+  });
+
+  const lookup = await lockFilesOpenedByProcess(value.child.pid, value.lockPath);
+  assert.equal(lookup.error, "unclassified additional thread lock");
+  const result = await unlockThread(THREAD_ID, value.options);
+  assert.equal(result.inspection.lock.probe.status, "held");
+  assert.equal(result.inspection.owner?.pid, value.child.pid);
+  assert.equal(result.outcome, "refused");
+  assert.equal(result.signalSent, null);
+  assert.ok(result.reasons.includes("owner_lock_file_lookup_failed"));
+  assert.equal(existsSync(marker), false);
+  assert.equal(value.child.exitCode, null);
+  assert.equal(value.child.signalCode, null);
 });
 
 test("hard-linked rollout candidates do not count as owner thread locks", async (t) => {

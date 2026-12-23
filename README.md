@@ -51,6 +51,7 @@ thread lock, and its stable transcript must end in `task_complete`. Shared
 app-server, Remote Control, daemon, and uncertain owners are refused. `unlock`
 never deletes native lock files, forces an unlock, or sends `SIGKILL`. See the
 [safety model](docs/cli-reference.md#safety-model).
+An extra open `<uuid>.lock` can block recovery even in a differently named directory.
 
 ### Install
 

@@ -136,8 +136,15 @@ Stable npm CLI process evidence is collected with the same rules on every suppor
   does not infer a shell quoting grammar or split this string into argv.
 - The owner's native lock set is matched to the intended lock by the `lsof`
   device (`D`) and inode (`i`) fields, not by the rendered name, because the
-  C locale makes `lsof` escape non-ASCII path bytes as `\xNN`. Any other lock
-  name that cannot be resolved still blocks with `owner_lock_file_lookup_failed`.
+  C locale makes `lsof` escape non-ASCII path bytes as `\xNN`. This also
+  works when `thread-writer-locks` points to a differently named directory.
+  Any additional open `<uuid>.lock` may belong to another home. Even an
+  unrelated UUID lock can block recovery. An unrecognized parent, inconsistent
+  identity, a missing or mismatched process identifier, or an unnamed file
+  record produces `owner_lock_file_lookup_failed`.
+  Detection of additional locks still depends on `lsof` reporting a
+  recognizable UUID filename. The descriptor list cannot establish sole
+  ownership or rule out a file that the OS omitted.
 - Every spawn failure, including a synchronous throw or an `EMFILE`/`ENFILE`
   child without pipes, is reported as a `spawn_error` command failure.
 
