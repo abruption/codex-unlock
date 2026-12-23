@@ -166,6 +166,7 @@ export function classifyFileCompare(before, after, options = {}) {
     return unknown('identity_changed')
   }
   if (first.filesystem !== second.filesystem) return unknown('filesystem_changed')
+  if (before.attributes !== after.attributes || before.links !== after.links) return unknown('metadata_changed')
   return { state: 'match', identity: first.identity, safeToUnlock: false }
 }
 
@@ -336,6 +337,10 @@ export const MANIFEST = Object.freeze([
   fileCase('file:coordination', 'file', MATCH),
   fileCase('file:thread_lock', 'file', MATCH),
   fileCase('file:transcript', 'file', MATCH),
+  compareCase('same_handle:home', 'directory', MATCH),
+  compareCase('same_handle:lock_dir', 'directory', MATCH),
+  compareCase('same_handle:coordination', 'file', MATCH),
+  compareCase('same_handle:transcript', 'file', MATCH),
   compareCase('same_handle:before_after', 'file', MATCH),
   compareCase('case_variant:path', 'file', MATCH),
   setup(1, 'create:replaced'),
@@ -564,8 +569,41 @@ function checkCleanup(record, spec) {
   return null
 }
 
+const SHAPED = ['home', 'lock_dir', 'coordination', 'thread_lock', 'transcript']
+
+// The manifest enforces presence for the planned prefix (including faults).
+// A locally consistent pair must also refer back to its original object.
+// This cannot detect a swap and restoration between observations.
+function checkShapedFiles(byCase, errors) {
+  const identities = new Set()
+  for (const key of SHAPED) {
+    const original = byCase.get(`file:${key}`)
+    const kind = key === 'home' || key === 'lock_dir' ? 'directory' : 'file'
+    const source = classifyFileObservation(original?.obs, { kind })
+    if (source.state === 'match') {
+      if (identities.has(source.identity)) errors.push(`duplicate_object:file:${key}`)
+      identities.add(source.identity)
+    }
+    const names = key === 'thread_lock' ? ['same_handle:before_after', 'case_variant:path'] : [`same_handle:${key}`]
+    for (const name of names) {
+      const pair = byCase.get(name)
+      if (!pair) continue
+      for (const side of ['before', 'after']) {
+        const observed = pair[side]
+        const allowVariant = name === 'case_variant:path' && side === 'after'
+        if (source.state !== 'match' ||
+          classifyFileCompare(original.obs, observed, { kind }).state !== 'match' ||
+          (!allowVariant && original.obs.requestedPath !== observed.requestedPath)) {
+          errors.push(`file_binding_contradiction:${name}:${side}`)
+        }
+      }
+    }
+  }
+}
+
 function crossChecks(byCase, env) {
   const errors = []
+  checkShapedFiles(byCase, errors)
   for (const [name, record] of byCase) {
     if (record.kind === 'security' && record.obs?.ok === true && record.obs.tokenOwnerClass !== env.tokenOwnerClass) {
       errors.push(`environment_contradiction:${name}`)

@@ -98,16 +98,27 @@ const MATCH = { state: 'match' }
 const SHIFTED = { pid: 4242, createFiletime: '134050000000000002' }
 const SELF = { pid: 100, createFiletime: '134040000000000000' }
 
+const shapedPaths = {
+  home: 'C:\\Lab\\home',
+  lock_dir: 'C:\\Lab\\home\\thread-writer-locks',
+  coordination: 'C:\\Lab\\home\\thread-writer-locks\\.coordination.lock',
+  thread_lock: 'C:\\Lab\\home\\thread-writer-locks\\t.lock',
+  transcript: 'C:\\Lab\\home\\sessions\\rollout-t.jsonl',
+}
+
+function shapedObs(key) {
+  const requestedPath = shapedPaths[key]
+  const factory = key === 'home' || key === 'lock_dir' ? dirObs : fileObs
+  return factory({
+    requestedPath, finalPath: `\\\\?\\${requestedPath}`,
+    fileId: (Object.keys(shapedPaths).indexOf(key) + 1).toString().padStart(32, '0'),
+  })
+}
+
 const builders = {
-  'file:home': () => ({ kind: 'file', track: 'W1', expectKind: 'directory', obs: dirObs(), expect: MATCH }),
-  'file:lock_dir': () => ({ kind: 'file', track: 'W1', expectKind: 'directory', obs: dirObs(), expect: MATCH }),
-  'file:coordination': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'file:thread_lock': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'file:transcript': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'same_handle:before_after': () => ({ kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(), after: fileObs(), expect: MATCH }),
   'case_variant:path': () => ({
-    kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(),
-    after: fileObs({ requestedPath: 'C:\\Lab\\home\\thread-writer-locks\\T.LOCK' }), expect: MATCH,
+    kind: 'file_compare', track: 'W1', expectKind: 'file', before: shapedObs('thread_lock'),
+    after: { ...shapedObs('thread_lock'), requestedPath: 'C:\\Lab\\home\\thread-writer-locks\\T.LOCK' }, expect: MATCH,
   }),
   'path_replacement:file': () => ({
     kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(), after: fileObs({ fileId: 'aa'.repeat(16) }),
@@ -195,6 +206,13 @@ const builders = {
 
 function build(name) {
   if (builders[name]) return { case: name, ...builders[name](), safeToUnlock: false }
+  if (name.startsWith('file:') || name.startsWith('same_handle:')) {
+    const key = name === 'same_handle:before_after' ? 'thread_lock' : name.split(':')[1]
+    const obs = shapedObs(key)
+    const base = { case: name, track: 'W1', expectKind: obs.directory ? 'directory' : 'file', expect: MATCH, safeToUnlock: false }
+    return name.startsWith('file:') ? { ...base, kind: 'file', obs }
+      : { ...base, kind: 'file_compare', before: obs, after: shapedObs(key) }
+  }
   if (name.startsWith('sec:')) return { case: name, kind: 'security', track: 'W2', obs: secObs(), expect: MATCH, safeToUnlock: false }
   return { case: name, kind: 'setup', track: 'setup', ok: true, win32: 0, safeToUnlock: false }
 }
@@ -230,6 +248,34 @@ function mockRun({ fault = null, edit = (body) => body, cleanup = {} } = {}) {
 const replace = (name, patch) => (body) => body.map((record) => record.case === name ? { ...record, ...patch } : record)
 
 // ---- W1 ---------------------------------------------------------------------
+
+test('W1 each same-handle sample must stay bound to its original shaped object', () => {
+  for (const key of Object.keys(shapedPaths)) {
+    const name = key === 'thread_lock' ? 'same_handle:before_after' : `same_handle:${key}`
+    for (const side of ['before', 'after']) {
+      const obs = shapedObs(key)
+      for (const patch of [
+        { fileId: 'ab'.repeat(16) }, { fileId: '00'.repeat(16) }, { fileId: 'ff'.repeat(16) },
+        { fileId: 'invalid' }, { volumeSerial: 'ab'.repeat(8) }, { links: 2 },
+        { requestedPath: obs.requestedPath.toUpperCase() }, { directory: !obs.directory },
+        { attributes: obs.attributes ^ 0x02 }, { reparseTag: 1 }, { deletePending: true },
+      ]) {
+        const run = mockRun({ edit: replace(name, { [side]: { ...obs, ...patch } }) })
+        assert.ok(evaluateJsonl(run).collection.errors.includes(`file_binding_contradiction:${name}:${side}`))
+      }
+    }
+    const unrelated = { ...shapedObs(key), fileId: 'ab'.repeat(16) }
+    const both = mockRun({ edit: replace(name, { before: unrelated, after: unrelated }) })
+    assert.equal(evaluateJsonl(both).exitCode, 2)
+    assert.equal(evaluateJsonl(mockRun({ edit: (body) => body.filter((r) => r.case !== name) })).exitCode, 2)
+  }
+  const duplicated = { ...shapedObs('lock_dir'), fileId: shapedObs('home').fileId }
+  const summary = evaluateJsonl(mockRun({ edit: replace('file:lock_dir', { obs: duplicated }) }))
+  assert.ok(summary.collection.errors.includes('duplicate_object:file:lock_dir'))
+  const fault = 'during_file_cases'
+  const extra = mockRun({ fault, edit: (body) => [...body.slice(0, -1), build('same_handle:home'), body.at(-1)] })
+  assert.equal(evaluateJsonl(extra, { fault }).exitCode, 2)
+})
 
 test('W1 plain file through a no-follow handle matches on the 128-bit identity', () => {
   const result = classifyFileObservation(fileObs(), { kind: 'file' })

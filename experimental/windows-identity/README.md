@@ -91,12 +91,19 @@ specifies (see below) and anything else is a failure of the fault check.
 
 ### W1 file identity
 
-Each path is opened once with `FILE_READ_ATTRIBUTES | READ_CONTROL`, share
+Each observation uses `FILE_READ_ATTRIBUTES | READ_CONTROL`, share
 read/write/delete, and `FILE_FLAG_BACKUP_SEMANTICS |
 FILE_FLAG_OPEN_REPARSE_POINT`. Through that one handle the observer reads
 `FILE_ATTRIBUTE_TAG_INFO`, `FILE_ID_INFO` (volume serial plus the 128-bit
 identifier), `FILE_STANDARD_INFO`, `GetFinalPathNameByHandleW` and the
 volume's filesystem name.
+
+After the initial pass the observer reopens each of the five fixture objects
+and samples it twice through that one handle. Both samples must agree with
+the initial requested path, full file identity, kind, attributes, link count
+and filesystem. Only the case-variant control permits a spelling change.
+The five identities must be distinct. These samples cannot detect a swap
+and restoration between observations.
 
 **No-follow applies to the last path component only.** Ancestor directories
 are traversed normally, so a reparse point or replacement higher in the path
@@ -261,7 +268,8 @@ under the host's existing execution policy, then
 | Case | Track | Manifest expectation |
 | --- | --- | --- |
 | `file:home`, `file:lock_dir`, `file:coordination`, `file:thread_lock`, `file:transcript` | W1 | `match` |
-| `same_handle:before_after`, `case_variant:path` (upper-cased leaf) | W1 | `match` |
+| `same_handle:home`, `same_handle:lock_dir`, `same_handle:coordination`, `same_handle:transcript` | W1 | `match` |
+| `same_handle:before_after` (thread), `case_variant:path` (upper-cased leaf) | W1 | `match` |
 | `path_replacement:file` (rename under an open handle, then recreate) | W1 | `unknown/identity_changed` |
 | `path_replacement:same_handle` | W1 | `unknown/path_handle_mismatch` |
 | `parent_replacement:dir` | W1 | `unknown/identity_changed` |

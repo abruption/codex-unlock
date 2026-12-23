@@ -996,6 +996,21 @@ public static class WinIdentityLab
             Emit("file", "file:" + s[0], "W1", "\"expectKind\":" + J(s[2]) + ",\"obs\":" + ObservePath(s[1]) + "," + Expect("match", null));
         FaultPoint("during_file_cases");
 
+        // The thread has a separate retained handle below. Scope every
+        // other pair to one no-follow open before proceeding to the next.
+        foreach (var s in shaped)
+        {
+            if (s[0] == "thread_lock") continue;
+            int openError;
+            using (var h = OpenNoFollow(s[1], out openError))
+            {
+                string first = h.IsInvalid ? Fail("open", openError) : ObserveHandle(h, s[1]);
+                string second = h.IsInvalid ? first : ObserveHandle(h, s[1]);
+                Emit("file_compare", "same_handle:" + s[0], "W1", "\"expectKind\":" + J(s[2]) +
+                    ",\"before\":" + first + ",\"after\":" + second + "," + Expect("match", null));
+            }
+        }
+
         string a = Hold("thread", thread);
         string b = ObserveHeld("thread");
         Emit("file_compare", "same_handle:before_after", "W1", "\"expectKind\":\"file\",\"before\":" + a + ",\"after\":" + b + "," + Expect("match", null));
