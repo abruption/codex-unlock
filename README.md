@@ -45,6 +45,8 @@ On macOS and Linux the npm CLI requires Node.js **22.23.4+ (22.x), 24.22.1+ (24.
 transcript files, though each probe briefly takes Codex's coordination lock.
 An interactive command may separately refresh codex-unlock's advisory update
 cache after printing the primary result; see [update behavior](docs/cli-reference.md#updates).
+Local `lsof` checks use numeric addresses and ports. An incomplete lock
+lookup blocks recovery and reports the lookup failure.
 `unlock` sends `SIGTERM` only after revalidation confirms that exactly one
 same-user Codex process owns the target lock. That process must hold exactly one
 thread lock, and its stable transcript must end in `task_complete`. Shared

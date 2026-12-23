@@ -85,6 +85,10 @@ consumer switches.
 owner/openers, owner identity stability, the owner's native thread-lock set,
 descendants, transcript evidence, blockers, and warnings.
 
+When `owner_lock_file_lookup_failed` is present, `ownerLockFiles: []` means
+the lookup failed. An empty array in that case provides no evidence about
+how many locks the owner has open.
+
 `classification` is one of:
 
 - `absent`: the lock path was confirmed absent inside an existing Codex home
@@ -168,7 +172,9 @@ descriptor), the reason is `lock_held_by_owner_descendant:<pids>` together with
 After the final transcript hash, `unlock` repeats the exact single-element
 owner lock set. Changed evidence refuses with
 `owner_lock_set_changed_before_signal`; unavailable evidence refuses with
-`owner_lock_set_unknown_before_signal:<error>`. It then awaits the owner's
+`owner_lock_set_unknown_before_signal:<error>`. The error suffix is
+`lookup_failed` or `lookup_threw` to keep raw diagnostic text out of the
+refusal. It then awaits the owner's
 start-time sample and synchronously samples the transcript through a regular,
 non-symlink file descriptor, comparing its path/descriptor identity and
 snapshot with the final hash and inspection evidence. A change refuses with

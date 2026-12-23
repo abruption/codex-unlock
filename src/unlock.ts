@@ -437,15 +437,15 @@ export async function unlockInspectedThread(
     try {
       const lockFiles = await evidence.lockFilesOpenedByProcess(owner.pid, inspection.lock.path);
       if (lockFiles.error) {
-        revalidationReasons.push(`owner_lock_set_unknown_before_signal:${lockFiles.error}`);
+        revalidationReasons.push("owner_lock_set_unknown_before_signal:lookup_failed");
       } else if (
         !sameStringArray(lockFiles.paths, [inspection.lock.path]) ||
         !sameStringArray(lockFiles.paths, finalInspection.ownerLockFiles)
       ) {
         revalidationReasons.push("owner_lock_set_changed_before_signal");
       }
-    } catch (error) {
-      revalidationReasons.push(`owner_lock_set_unknown_before_signal:${errorText(error)}`);
+    } catch {
+      revalidationReasons.push("owner_lock_set_unknown_before_signal:lookup_threw");
     }
   }
   if (revalidationReasons.length === 0) {

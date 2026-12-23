@@ -79,8 +79,8 @@ export function evaluateSafety(
   if (result.ownerLockFiles === null) {
     addOnce(blockers, "owner_lock_files_unavailable");
   } else if (
-    result.ownerLockFiles.length !== 1 ||
-    result.ownerLockFiles[0] !== lock.path
+    !context.ownerLockError &&
+    (result.ownerLockFiles.length !== 1 || result.ownerLockFiles[0] !== lock.path)
   ) {
     addOnce(blockers, "owner_holds_other_thread_locks");
   }

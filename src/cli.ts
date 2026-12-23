@@ -51,6 +51,7 @@ Options:
 
 Safety:
   list and inspect leave files unchanged and briefly take the native coordinator.
+  lsof uses numeric addresses and ports. An incomplete lock lookup blocks unlock.
   unlock never deletes a lock file and never
   sends SIGKILL. It refuses unless the lock has one stable Codex owner, that
   owner holds no other thread locks, and the stable transcript ends in

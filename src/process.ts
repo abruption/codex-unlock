@@ -72,7 +72,9 @@ async function runDiagnostic(tool: DiagnosticTool, args: string[]): Promise<Comm
       },
     };
   }
-  return await runCommand(executable, args);
+  // Numeric addresses and ports keep every lsof query independent of DNS
+  // and service-name resolution, including per-PID descriptor scans.
+  return await runCommand(executable, tool === "lsof" ? ["-nP", ...args] : args);
 }
 
 export function parseLsofProcesses(output: string): LsofProcess[] {
@@ -105,7 +107,7 @@ export function parseLsofProcesses(output: string): LsofProcess[] {
 export async function findLockOpeners(
   path: string,
 ): Promise<{ processes: LsofProcess[]; error?: string }> {
-  const result = await runDiagnostic("lsof", ["-nP", "-F0pcu", "--", path]);
+  const result = await runDiagnostic("lsof", ["-F0pcu", "--", path]);
   const failure = commandFailureText(result);
   if (failure) {
     return { processes: [], error: failure };
