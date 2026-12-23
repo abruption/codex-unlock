@@ -119,3 +119,9 @@ jobs:
             }
           }
           Write-Output 'C# declarations compiled; no fixture or native API method was called.'
+      - name: Check synthetic process bindings without starting the fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell -NoProfile -NonInteractive -File experimental/windows-fixture/check.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture predicate checks failed' }

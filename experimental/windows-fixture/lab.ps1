@@ -76,6 +76,9 @@ if ((Split-Path $OutFile -Parent) -like (Join-Path $TempRoot 'codex-unlock-lab-*
 
 Add-Type -Path (Join-Path $PSScriptRoot 'WinLockLab.cs')
 
+$SelfStart = [WinLockLab]::SelfStartFiletime()
+if ($SelfStart -le 0) { Write-Output 'refused: orchestrator identity unavailable'; exit 3 }
+
 # Monotonic budget. It bounds the waits this script performs (reads, exit
 # waits, stderr collection). It does not bound Add-Type, Process.Start,
 # synchronous file I/O, or cleanup, so it is not a hard wall-clock cap.
@@ -159,6 +162,18 @@ function Send-AgentLine($a, [string]$text) {
     $true
 }
 
+function Test-Instance($processId, $start) {
+    # FILETIME values are larger than the exact integer range of a double.
+    (($processId -is [int] -or $processId -is [long]) -and $processId -gt 0 -and
+        $processId -le [int]::MaxValue -and ($start -is [int] -or $start -is [long]) -and $start -gt 0)
+}
+
+function Test-AgentReady($packet, $processId, $start) {
+    ($packet -is [pscustomobject] -and $packet.ready -is [bool] -and $packet.ready -and
+        (Test-Instance $packet.pid $packet.start) -and (Test-Instance $processId $start) -and
+        $packet.pid -eq $processId -and $packet.start -eq $start)
+}
+
 function Start-Agent([string]$name) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $PSHOME 'powershell.exe'
@@ -176,7 +191,11 @@ function Start-Agent([string]$name) {
     $Agents.Add($a)
     $ready = Read-AgentLine $a $ReadyBudgetMs
     if ($null -eq $ready) { throw "agent $name did not report ready" }
-    $a.Start = [long](($ready | ConvertFrom-Json).start)
+    $start = [WinLockLab]::StartFiletime($p)
+    if (-not (Test-AgentReady ($ready | ConvertFrom-Json) $p.Id $start)) {
+        throw "agent $name reported an unverified identity"
+    }
+    $a.Start = $start
     $a
 }
 
@@ -242,12 +261,33 @@ function New-LockDir([string]$name, [switch]$NoGuard, [switch]$NoThread) {
     $d
 }
 
+function Get-RmRole($entry, $controls) {
+    if (-not (Test-Instance $entry.pid $entry.startFiletime)) { return 'unknown' }
+    $role = $null
+    foreach ($control in $controls) {
+        if (-not (Test-Instance $control.Pid $control.Start)) { return 'unknown' }
+        if ($entry.pid -ne $control.Pid) { continue }
+        if ($role -or $entry.startFiletime -ne $control.Start -or
+            $control.Name -isnot [string] -or -not $control.Name) { return 'unknown' }
+        $role = $control.Name
+    }
+    if ($role) { return $role }
+    'other'
+}
+
 function Label-Rm($observed) {
     if ($null -eq $observed -or $observed.ok -ne $true -or $observed.complete -ne $true) { return $observed }
+    $controls = @([pscustomobject]@{ Name = 'orchestrator'; Pid = $PID; Start = $SelfStart }) + $Agents.ToArray()
+    $seen = @{}
     foreach ($p in @($observed.processes)) {
-        $role = 'other'
-        if ($p.pid -eq $PID) { $role = 'orchestrator' }
-        foreach ($a in $Agents) { if ($p.pid -eq $a.Pid -and $p.startFiletime -eq $a.Start) { $role = $a.Name } }
+        if ($p -isnot [pscustomobject]) {
+            return [pscustomobject]@{ ok = $false; complete = $false; reason = 'malformed_opener' }
+        }
+        if (Test-Instance $p.pid $p.startFiletime) { $seen[[string]$p.pid]++ }
+    }
+    foreach ($p in @($observed.processes)) {
+        $role = Get-RmRole $p $controls
+        if ($role -ne 'unknown' -and $seen[[string]$p.pid] -gt 1) { $role = 'unknown' }
         $p | Add-Member -NotePropertyName role -NotePropertyValue $role
     }
     # An empty list is a normal observation, distinct from a missing response.

@@ -173,8 +173,12 @@ The steps are `none`, `holder`, `holder+opener`, `holder+opener+self`,
 `after_holder_exit` observations; the earlier steps record Restart Manager
 results with explicitly recorded setup conditions.
 
-- Each entry is labelled by PID and start time as `writer`, `opener`,
-  `prober` (self), `orchestrator`, or `other`.
+- The orchestrator validates each ready message against the PID and creation
+  FILETIME of the process handle it retained at launch. Restart Manager roles
+  require both integer fields to match, including for the orchestrator.
+  Missing, stale or ambiguous identities are `unknown`. Repeated PIDs remain
+  in the list. A valid unrelated opener is `other`. The roles describe
+  fixture processes and provide no positive holder attribution.
 - A complete empty list is a normal observation (`count: 0`). A missing
   response is `incomplete`.
 - Results are tagged `opener_candidates_only`. Neither a single entry nor

@@ -393,8 +393,15 @@ public static class WinLockLab
     // local-time round trips.
     public static long SelfStartFiletime()
     {
+        using (var self = Process.GetCurrentProcess()) return StartFiletime(self);
+    }
+
+    // The orchestrator keeps the Process instance returned by Start. Never
+    // replace that instance with a fresh lookup by numeric PID.
+    public static long StartFiletime(Process process)
+    {
         long create, exit, k, u;
-        return GetProcessTimes(Process.GetCurrentProcess().Handle, out create, out exit, out k, out u) ? create : -1;
+        return GetProcessTimes(process.Handle, out create, out exit, out k, out u) ? create : -1;
     }
 
     // Directory identity without following reparse points; null when the path
