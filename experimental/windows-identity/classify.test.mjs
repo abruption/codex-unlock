@@ -55,6 +55,7 @@ function secObs(overrides = {}) {
   return {
     ok: true,
     noFollow: true,
+    identity: '00112233445566aa:01020304050607080000000000000000',
     attributes: 0x20,
     reparseTag: 0,
     tokenUserClass: 'self',
@@ -68,7 +69,8 @@ function secObs(overrides = {}) {
 }
 
 function ace(sidClass, mask, extra = {}) {
-  return { type: 'allow', sidClass, mask, flags: 0, inherited: false, inheritOnly: false, ...extra }
+  const flags = (extra.inherited ? 0x10 : 0) | (extra.inheritOnly ? 0x08 : 0)
+  return { type: 'allow', sidClass, mask, flags, inherited: false, inheritOnly: false, ...extra }
 }
 
 const RECORDED = { pid: 4242, createFiletime: '134050000000000001' }
@@ -213,7 +215,14 @@ function build(name) {
     return name.startsWith('file:') ? { ...base, kind: 'file', obs }
       : { ...base, kind: 'file_compare', before: obs, after: shapedObs(key) }
   }
-  if (name.startsWith('sec:')) return { case: name, kind: 'security', track: 'W2', obs: secObs(), expect: MATCH, safeToUnlock: false }
+  if (name.startsWith('sec:')) {
+    const key = name.slice(4)
+    const file = Object.hasOwn(shapedPaths, key) ? shapedObs(key) : null
+    const obs = file ? secObs({
+      identity: `${file.volumeSerial}:${file.fileId}`, attributes: file.attributes, requestedPath: file.requestedPath,
+    }) : secObs()
+    return { case: name, kind: 'security', track: 'W2', obs, expect: MATCH, safeToUnlock: false }
+  }
   return { case: name, kind: 'setup', track: 'setup', ok: true, win32: 0, safeToUnlock: false }
 }
 
@@ -374,6 +383,39 @@ test('W1 path agreement requires absolute DOS or UNC forms', () => {
 })
 
 // ---- W2 ---------------------------------------------------------------------
+
+test('W2 requires valid same-handle identities and unambiguous ACE flags', () => {
+  for (const identity of [undefined, null, 5, 'invalid', secObs().identity.toUpperCase(),
+    '00112233445566aa:' + '0'.repeat(32), '00112233445566aa:' + 'f'.repeat(32)]) {
+    const result = classifySecurity(secObs({ identity }))
+    assert.equal(result.state, 'unknown')
+    assert.equal(result.reason, 'identity_missing')
+  }
+  for (const flags of [undefined, null, '0', 0.1, -1, 256, 0x20, 0x40, 0x80, 0x08, 0x10]) {
+    const result = classifySecurity(secObs({ aces: [ace('self', 0x1f01ff, { flags })] }))
+    assert.equal(result.reason, 'ace_flags_conflict')
+  }
+  const writer = ace('everyone', 0x120116, { inheritOnly: true, flags: 0 })
+  assert.equal(classifySecurity(secObs({ aces: [writer] })).reason, 'ace_flags_conflict')
+})
+
+test('W2 binds each security record to its own W1 object', () => {
+  for (const key of Object.keys(shapedPaths)) {
+    const name = `sec:${key}`
+    const base = build(name).obs
+    const other = build(key === 'home' ? 'sec:lock_dir' : 'sec:home').obs
+    for (const patch of [
+      { identity: other.identity }, { requestedPath: other.requestedPath }, { attributes: base.attributes ^ 0x02 },
+      { identity: undefined }, { reparseTag: 1 }, { ok: false },
+    ]) {
+      const run = mockRun({ edit: replace(name, { obs: { ...base, ...patch } }) })
+      const result = evaluateJsonl(run)
+      assert.equal(result.exitCode, 2)
+      assert.ok(result.collection.errors.includes(`security_binding_contradiction:${name}`))
+      assert.equal(result.safeToUnlock, false)
+    }
+  }
+})
 
 test('W2 exact current-user owner with only self writes matches', () => {
   const result = classifySecurity(secObs())

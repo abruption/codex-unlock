@@ -280,11 +280,16 @@ public static class WinIdentityLab
         return fs.ToString();
     }
 
+    static string FileId128(FILE_ID_INFO id)
+    {
+        return Hex(id.IdLow) + Hex(id.IdHigh);
+    }
+
     static string IdentityOf(SafeFileHandle h)
     {
         FILE_ID_INFO id;
         if (!GetFileIdInfo(h, FileIdInfo, out id, (uint)Marshal.SizeOf(typeof(FILE_ID_INFO)))) return null;
-        return id.VolumeSerialNumber.ToString("x16") + ":" + Hex(id.IdLow) + Hex(id.IdHigh);
+        return id.VolumeSerialNumber.ToString("x16") + ":" + FileId128(id);
     }
 
     static string IdentityAt(string path)
@@ -319,7 +324,7 @@ public static class WinIdentityLab
             ",\"attributes\":" + tag.FileAttributes +
             ",\"reparseTag\":" + tag.ReparseTag +
             ",\"volumeSerial\":" + J(id.VolumeSerialNumber.ToString("x16")) +
-            ",\"fileId\":" + J(Hex(id.IdLow) + Hex(id.IdHigh)) +
+            ",\"fileId\":" + J(FileId128(id)) +
             ",\"links\":" + std.NumberOfLinks +
             ",\"deletePending\":" + B(std.DeletePending) +
             ",\"directory\":" + B(std.Directory) +
@@ -370,6 +375,8 @@ public static class WinIdentityLab
             FILE_ATTRIBUTE_TAG_INFO tag;
             if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, out tag, (uint)Marshal.SizeOf(typeof(FILE_ATTRIBUTE_TAG_INFO))))
                 return Fail("attribute_tag", Marshal.GetLastWin32Error());
+            string identity = IdentityOf(h);
+            if (identity == null) return Fail("file_id", Marshal.GetLastWin32Error());
             IntPtr owner, group, dacl, sacl, sd;
             uint rc = GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 out owner, out group, out dacl, out sacl, out sd);
@@ -418,6 +425,8 @@ public static class WinIdentityLab
                 aces.Append(']');
             }
             return "{\"ok\":true,\"noFollow\":true" +
+                ",\"identity\":" + J(identity) +
+                ",\"requestedPath\":" + J(path) +
                 ",\"attributes\":" + tag.FileAttributes +
                 ",\"reparseTag\":" + tag.ReparseTag +
                 ",\"tokenUserClass\":" + J(SidClass(Self)) +

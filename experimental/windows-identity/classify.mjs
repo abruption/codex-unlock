@@ -185,6 +185,8 @@ export function classifySecurity(obs) {
   if ((obs.attributes & FILE_ATTRIBUTE_REPARSE_POINT) !== 0 || obs.reparseTag !== 0) {
     return unknown('reparse_point')
   }
+  if (typeof obs.identity !== 'string' || !/^[0-9a-f]{16}:[0-9a-f]{32}$/.test(obs.identity) ||
+    /:(?:0{32}|f{32})$/.test(obs.identity)) return unknown('identity_missing')
   if (obs.tokenUserClass !== 'self') return unknown('token_user_missing')
   if (typeof obs.ownerClass !== 'string' || obs.ownerClass.length === 0) return unknown('owner_missing')
   if (obs.ownerClass !== 'self') return refuse('owner_not_current_user', { ownerClass: obs.ownerClass })
@@ -202,6 +204,9 @@ export function classifySecurity(obs) {
       typeof ace.inherited !== 'boolean' || typeof ace.inheritOnly !== 'boolean') {
       return unknown('dacl_unparsed')
     }
+    if (!isUint32(ace.flags) || ace.flags > 0x1f ||
+      ace.inherited !== ((ace.flags & 0x10) !== 0) ||
+      ace.inheritOnly !== ((ace.flags & 0x08) !== 0)) return unknown('ace_flags_conflict')
     if (ace.type !== 'allow' && ace.type !== 'deny') return unknown('unsupported_ace')
     if (ace.inherited) inherited += 1
     else explicit += 1
@@ -580,6 +585,12 @@ function checkShapedFiles(byCase, errors) {
     const original = byCase.get(`file:${key}`)
     const kind = key === 'home' || key === 'lock_dir' ? 'directory' : 'file'
     const source = classifyFileObservation(original?.obs, { kind })
+    const security = byCase.get(`sec:${key}`)
+    if (security && (source.state !== 'match' || security.obs?.ok !== true ||
+      security.obs.identity !== source.identity || security.obs.requestedPath !== original.obs.requestedPath ||
+      security.obs.attributes !== original.obs.attributes || security.obs.reparseTag !== original.obs.reparseTag)) {
+      errors.push(`security_binding_contradiction:sec:${key}`)
+    }
     if (source.state === 'match') {
       if (identities.has(source.identity)) errors.push(`duplicate_object:file:${key}`)
       identities.add(source.identity)

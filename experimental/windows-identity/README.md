@@ -139,6 +139,13 @@ where `<tag>` is a per-run keyed hash that only distinguishes principals
 within one run. The DACL is reported as `daclState`: `present`, `null` (DACL
 flag set without an ACL) or `absent`.
 
+The same handle supplies the full volume and file identity for each security
+observation. For the five W1 objects, the evaluator also checks the identity,
+requested path, attributes and reparse tag against the initial W1 record.
+Other security fixtures have no W1 counterpart. ACE inheritance booleans must
+agree with the recorded flags before they can affect a decision. Missing or
+inconsistent evidence cannot qualify the run.
+
 | Condition | Result |
 | --- | --- |
 | Open, attribute or security query fails (for example access denied) | `unknown` |
