@@ -10,15 +10,18 @@ import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { pathToFileURL, URL } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { assertHomebrewPath, qualifyHomebrewWrapper } from "./homebrew-wrapper.mjs";
 
 const { values } = parseArgs({ options: {
   cli: { type: "string" },
   "package-root": { type: "string" },
   node: { type: "string" },
   fixture: { type: "string" },
+  "qualify-wrapper": { type: "string" },
 } });
 for (const name of ["cli", "package-root", "node"]) {
   assert.ok(values[name] && isAbsolute(values[name]), `--${name} requires an absolute path`);
+  if (values["qualify-wrapper"] !== undefined) assertHomebrewPath(values[name]);
 }
 assert.ok(["darwin", "linux"].includes(process.platform), "POSIX fixture only");
 assert.ok(values.fixture === undefined || isAbsolute(values.fixture), "--fixture requires an absolute path");
@@ -46,7 +49,15 @@ const lockPath = join(lockDirectory, `${threadId}.lock`);
 const transcriptDirectory = join(home, "sessions", "2026", "09", "15");
 let child;
 let evidence;
+let wrapperQualification = "not_requested";
 try {
+  if (values["qualify-wrapper"] !== undefined) {
+    wrapperQualification = await qualifyHomebrewWrapper({
+      cli: values.cli, node: values.node, packageRoot: values["package-root"], expectedVersion: values["qualify-wrapper"], root,
+    });
+    // A successful wrapper check alone does not qualify native owner lookup.
+    process.stderr.write(`${JSON.stringify({ phase: "wrapper", nativePhase: "pending", ...wrapperQualification })}\n`);
+  }
   await mkdir(lockDirectory, { recursive: true });
   await mkdir(transcriptDirectory, { recursive: true });
   await writeFile(join(lockDirectory, ".coordination.lock"), "");
@@ -111,8 +122,8 @@ try {
   assert.deepEqual(inspection.ownerLockFiles, [lockPath]);
   assert.equal(inspection.transcript.stable, true);
   assert.equal(inspection.transcript.lastRecord?.eventType, "task_complete");
-  evidence = { version: manifest.version, fixtureNode, platform: process.platform,
-    arch: process.arch, installedWrapper: "verified", nativeLock: "held",
+  evidence = { version: manifest.version, fixtureNode, runnerPlatform: process.platform,
+    runnerArch: process.arch, installedCli: "invoked", wrapperQualification, nativeLock: "held",
     ownerCorrelation: "verified", unlockInvoked: false };
 } finally {
   let stopped = true;
@@ -126,7 +137,13 @@ try {
         resolveStop(success);
       };
       child.once("exit", onExit);
-      child.kill("SIGTERM");
+      try {
+        if (!child.kill("SIGTERM") && (child.exitCode !== null || child.signalCode !== null)) {
+          finish(true);
+        }
+      } catch {
+        finish(false);
+      }
     });
   }
   if (stopped) {
