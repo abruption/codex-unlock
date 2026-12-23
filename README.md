@@ -52,6 +52,9 @@ app-server, mcp-server, Remote Control, daemon, and uncertain owners are refused
 never deletes native lock files, forces an unlock, or sends `SIGKILL`. See the
 [safety model](docs/cli-reference.md#safety-model).
 
+A standalone `--no-daemon` flag is compatible with a local owner.
+An `agents` command or another shared-service marker still blocks recovery.
+
 ### Install
 
 ```bash

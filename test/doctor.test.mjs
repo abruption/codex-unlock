@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   rename,
+  rm,
   symlink,
   unlink,
   writeFile,
@@ -660,6 +661,56 @@ test("real-lock service modes and uncertain argv refuse unlock without SIGTERM",
     await assert.rejects(access(marker), { code: "ENOENT" });
     assert.ok(parsed.reasons.includes("lock_owner_is_shared_service"));
     await stopChild(guarded.child);
+  }
+});
+
+async function localOptionFixture(t, args) {
+  const home = await mkdtemp(join(tmpdir(), "codex-local-option-"));
+  const marker = join(home, "signaled");
+  let child;
+  t.after(async () => {
+    if (child) await stopChild(child);
+    await rm(home, { recursive: true, force: true });
+  });
+  const value = await fixture("task_complete", {
+    codexHome: home, ownerArgs: args, ownerEnv: { CODEX_FIXTURE_SIGTERM_MARKER: marker },
+  });
+  child = value.child;
+  return { ...value, marker };
+}
+
+test("held-lock owners distinguish standalone --no-daemon from shared modes", async (t) => {
+  for (const args of [[], ["--no-daemon"], ["resume", "--last", "--no-daemon"],
+    ["--no-daemon", "--no-daemon"], ["--no-daemonx"]]) {
+    const value = await localOptionFixture(t, args);
+    const result = await inspectThread(THREAD_ID, value.options);
+    assert.equal(result.lock.probe.status, "held");
+    // A non-match for --no-daemonx does not validate an unknown spelling.
+    assert.equal(result.owner?.isSharedService, false, args.join(" "));
+    if (args[0] !== "--no-daemonx") {
+      assert.equal(result.safeToUnlock, true, result.blockers.join(","));
+    } else if (process.platform === "linux") {
+      assert.equal(result.safeToUnlock, false);
+      assert.ok(result.blockers.includes("lock_owner_identity_incomplete"));
+    }
+    await stopChild(value.child);
+  }
+  for (const args of [
+    ...["agents", "daemon", "app-server", "remote-control", "exec-server", "mcp-server"]
+      .map((mode) => [mode, "--no-daemon"]),
+    ["--no-daemon", "agents"], ["--no-daemon", "--remote", "unix:///example"],
+    ["daemon", "--no-daemon", "start"], ["--NO-DAEMON"], ["--no-daemon=1"],
+  ]) {
+    const value = await localOptionFixture(t, args);
+    const result = await unlockThread(THREAD_ID, value.options);
+    assert.equal(result.inspection.lock.probe.status, "held");
+    assert.equal(result.outcome, "refused", args.join(" "));
+    assert.ok(result.reasons.includes("lock_owner_is_shared_service"));
+    assert.equal(result.signalSent, null);
+    await assert.rejects(access(value.marker), { code: "ENOENT" });
+    assert.equal(value.child.exitCode, null);
+    assert.equal(value.child.signalCode, null);
+    await stopChild(value.child);
   }
 });
 

@@ -139,6 +139,14 @@ Stable npm CLI process evidence is collected with the same rules on every suppor
   service mode and remote option form on both macOS and Linux, asserting
   refusal and no `SIGTERM` before fixture cleanup. The tool
   does not infer a shell quoting grammar or split this string into argv.
+  The exact, case-sensitive `--no-daemon` option surrounded by whitespace
+  or string boundaries is excluded from the service-word check. A separate
+  service marker or `agents` with those same case and whitespace rules
+  still blocks recovery, even inside a flattened prompt. The
+  [agents overview requires a shared server](https://github.com/openai/codex/blob/ff6aec96948b70d94983af2641a6b67c94faeff5/codex-rs/cli/src/main.rs#L2383-L2389).
+  Longer spellings such as `--no-daemonx` already lack a `daemon` word
+  boundary. A non-match does not establish that an option is valid.
+  Linux verifies argv separately and rejects unknown options.
 - The owner's native lock set is matched to the intended lock by the `lsof`
   device (`D`) and inode (`i`) fields, not by the rendered name, because the
   C locale makes `lsof` escape non-ASCII path bytes as `\xNN`. Any other lock

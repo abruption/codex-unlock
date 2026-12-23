@@ -236,6 +236,37 @@ test("flattened markers respect service-word and remote-option boundaries", () =
   }
 });
 
+test("flattened no-daemon is an exact flag exception, never a service override", () => {
+  // The near spelling tests marker boundaries only. Verified argv refuses it.
+  for (const text of [
+    "codex --no-daemon", "codex resume --last --no-daemon", "codex --no-daemonx",
+    "codex --no-daemon --no-daemon", "codex\t--no-daemon\texec",
+    "codex exec read AGENTS.md", "codex -C /work/agents", "codex exec agents.",
+  ]) {
+    assert.deepEqual(reconcileArguments(text, null), { arguments: text, isSharedService: false });
+  }
+  for (const marker of ["daemon", "app-server", "exec-server", "mcp-server", "remote-control",
+    "agents", "--remote", "--remote-auth-token-env=EXAMPLE_TOKEN_NAME"]) {
+    for (const text of [`codex --no-daemon ${marker}`, `codex ${marker} --no-daemon`]) {
+      assert.deepEqual(reconcileArguments(text, null), { arguments: text, isSharedService: true });
+    }
+  }
+  for (const text of ["codex agents", "codex --NO-DAEMON", "codex --no-daemon=1",
+    "codex --no-daemon-extra", "codex /work/--no-daemon", "codex prefix--no-daemon"]) {
+    assert.equal(reconcileArguments(text, null).isSharedService, true, text);
+  }
+  assert.equal(argvEvidence(["codex", "--", "--no-daemon"]).arguments, null);
+  const agents = argvEvidence(["codex", "agents", "--no-daemon"]);
+  assert.equal(agents.arguments, null);
+  assert.equal(agents.isSharedService, true);
+  assert.match(agents.error, /unsupported execution mode/);
+  for (const argv of [["codex", "--no-daemon"], ["codex", "exec", "discuss agents"],
+    ["codex", "resume", "--last", "--no-daemon"]]) {
+    assert.deepEqual(argvEvidence(argv), { arguments: argv.join(" "), isSharedService: false });
+  }
+  assert.equal(argvEvidence(["codex", "--no-daemonx"]).arguments, null);
+});
+
 test("official option aliases preserve canonical mode evidence", () => {
   const aliases = [
     { alias: "--yolo", canonical: "--dangerously-bypass-approvals-and-sandbox", prefix: [] },
