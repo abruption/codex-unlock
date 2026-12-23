@@ -365,7 +365,7 @@ public static class WinIdentityLab
 
     // ---- W2: owner and DACL through GetSecurityInfo on a no-follow handle --
 
-    public static string ObserveSecurity(string path)
+    public static string ObserveSecurity(string path, bool bindPath = false)
     {
         InitIdentity();
         int err;
@@ -426,7 +426,7 @@ public static class WinIdentityLab
             }
             return "{\"ok\":true,\"noFollow\":true" +
                 ",\"identity\":" + J(identity) +
-                ",\"requestedPath\":" + J(path) +
+                (bindPath ? ",\"requestedPath\":" + J(path) : "") +
                 ",\"attributes\":" + tag.FileAttributes +
                 ",\"reparseTag\":" + tag.ReparseTag +
                 ",\"tokenUserClass\":" + J(SidClass(Self)) +
@@ -504,7 +504,7 @@ public static class WinIdentityLab
     }
 
     // source is "held" (a handle opened earlier and kept) or "fresh_open".
-    static string ObserveProcessHandle(IntPtr h, string source)
+    static string ObserveProcessHandle(IntPtr h, string source, bool digestOnly = false)
     {
         InitIdentity();
         uint pid = GetProcessId(h);
@@ -518,6 +518,23 @@ public static class WinIdentityLab
         string commandLine = CommandLine(h);
         // Liveness is checked again on the same handle after identity collection.
         string waitAfter = WaitName(WaitForSingleObject(h, 0));
+        string commandEvidence;
+        if (digestOnly)
+        {
+            string digest = null;
+            if (!String.IsNullOrWhiteSpace(commandLine))
+            {
+                try
+                {
+                    using (var sha = SHA256.Create())
+                        digest = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(commandLine))).Replace("-", "").ToLowerInvariant();
+                }
+                catch (CryptographicException) { digest = null; }
+                catch (InvalidOperationException) { digest = null; }
+            }
+            commandEvidence = ",\"commandLineSha256\":" + J(digest);
+        }
+        else commandEvidence = ",\"commandLine\":" + J(commandLine);
         return "{\"ok\":true,\"handleSource\":" + J(source) +
             ",\"pid\":" + (pid == 0 ? "null" : pid.ToString()) +
             ",\"pidWin32\":" + pidErr +
@@ -526,7 +543,7 @@ public static class WinIdentityLab
             ",\"timesWin32\":" + timesErr +
             ",\"sidClass\":" + J(sid) +
             ",\"imageBase\":" + J(image) +
-            ",\"commandLine\":" + J(commandLine) +
+            commandEvidence +
             ",\"waitAfter\":" + J(waitAfter) + "}";
     }
 
@@ -1088,7 +1105,7 @@ public static class WinIdentityLab
             new string[] { "thread_lock", P("home", "thread-writer-locks", ThreadId + ".lock") },
             new string[] { "transcript", P("home", "sessions", "rollout-" + ThreadId + ".jsonl") } };
         foreach (var s in shaped)
-            Emit("security", "sec:" + s[0], "W2", "\"obs\":" + ObserveSecurity(s[1]) + "," + Expect("match", null));
+            Emit("security", "sec:" + s[0], "W2", "\"obs\":" + ObserveSecurity(s[1], true) + "," + Expect("match", null));
 
         if (!Setup("create:sec", CreateDir(P("sec"), Sddl("")))) return;
 
@@ -1166,6 +1183,8 @@ public static class WinIdentityLab
         Emit("process", "proc:child_start_mismatch", "W3", Recorded(c.Pid, shifted) + ",\"obs\":" + ObserveProcessHandle(c.Probe, "held") + "," + Expect("unknown", "identity_changed"));
         Emit("mode", "mode:child", "W3", "\"obs\":" + live + "," + Expect("unknown", "not_codex_image"));
 
+        string recheck = ObserveProcessHandle(c.Probe, "held", true);
+        Emit("process", "proc:child_live_recheck", "W3", recorded + ",\"obs\":" + recheck + "," + Expect("live_same_user", null));
         SendEof(c);
         bool exited = WaitExit(c, ChildWaitBudgetMs);
         Emit("setup", "eof:child", "setup", "\"ok\":" + B(exited && c.ExitCode == 0) + ",\"exited\":" + B(exited) +

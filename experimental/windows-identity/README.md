@@ -98,8 +98,9 @@ FILE_FLAG_OPEN_REPARSE_POINT`. Through that one handle the observer reads
 identifier), `FILE_STANDARD_INFO`, `GetFinalPathNameByHandleW` and the
 volume's filesystem name.
 
-After the initial pass the observer reopens each of the five fixture objects
-and samples it twice through that one handle. Both samples must agree with
+After the initial pass the observer takes two samples of each fixture object
+through one handle. It retains the thread handle for the case-variant
+control and closes the other four after each pair. Both samples must agree with
 the initial requested path, full file identity, kind, attributes, link count
 and filesystem. Only the case-variant control permits a spelling change.
 The five identities must be distinct. These samples cannot detect a swap
@@ -193,6 +194,14 @@ The manifest also fixes the handle source per case: PID-reuse and fresh-open
 cases require `fresh_open`, while observations of the retained child handle
 require `held`. Each mode record must equal the corresponding process sample.
 A creation-time difference from a retained handle is not PID-reuse coverage.
+
+Immediately before stdin EOF, the lab samples the retained child handle
+again. The PID, creation time, token class, image and both wait results must
+still agree with the initial live observation. The second sample carries a
+SHA-256 digest of the UTF-8 command line so the evaluator can compare it
+without repeating that text. A missing command line or unavailable digest
+makes collection incomplete. Command text can change. Agreement establishes
+consistency at the sample points only. The JSONL remains private.
 
 | Condition | Result |
 | --- | --- |
@@ -291,7 +300,7 @@ under the host's existing execution policy, then
 | `sec:other_reader_only`, `sec:privileged_writers` | W2 | `match` |
 | `sec:deny_other` (deny-all ACE for ANONYMOUS LOGON) | W2 | `match`. Hypothesis: the observer token does not contain ANONYMOUS LOGON, so the deny ACE does not affect the observer's own open. Unmeasured |
 | `sec:null_dacl` | W2 | `refuse/null_dacl` |
-| `proc:self`, `proc:child_live` | W3 | `live_same_user` |
+| `proc:self`, `proc:child_live`, `proc:child_live_recheck` (before EOF) | W3 | `live_same_user` |
 | `proc:child_start_mismatch` | W3 | `unknown/identity_changed` |
 | `proc:child_after_exit`, `proc:child_fresh_open_while_held` | W3 | `exited` |
 | `proc:fresh_open_after_release` | W3 | recorded only |

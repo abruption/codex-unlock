@@ -1,6 +1,7 @@
 // Unit tests with mock observations only. They run on any host and say
 // nothing about real Windows behavior; see README for the evidence tiers.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -179,6 +180,11 @@ const builders = {
   'proc:child_live': () => ({ kind: 'process', track: 'W3', recorded: RECORDED, obs: procObs(), expect: { state: 'live_same_user' } }),
   'proc:child_start_mismatch': () => ({ kind: 'process', track: 'W3', recorded: SHIFTED, obs: procObs(), expect: U('identity_changed') }),
   'mode:child': () => ({ kind: 'mode', track: 'W3', obs: procObs(), expect: U('not_codex_image') }),
+  'proc:child_live_recheck': () => {
+    const { commandLine, ...obs } = procObs()
+    obs.commandLineSha256 = createHash('sha256').update(commandLine).digest('hex')
+    return { kind: 'process', track: 'W3', recorded: RECORDED, obs, expect: { state: 'live_same_user' } }
+  },
   'eof:child': () => ({ kind: 'setup', track: 'setup', ok: true, exited: true, exitCode: 0, win32: 0 }),
   'proc:child_after_exit': () => ({
     kind: 'process', track: 'W3', recorded: RECORDED, obs: procObs({ wait: 'signaled', waitAfter: 'signaled' }), expect: { state: 'exited' },
@@ -237,6 +243,11 @@ function mockRun({ fault = null, edit = (body) => body, cleanup = {} } = {}) {
   if (spec?.stopAfter) names = names.slice(0, names.indexOf(spec.stopAfter) + 1)
   if (spec?.omit) names = names.filter((name) => !spec.omit.has(name))
   let body = names.map(build)
+  for (const [i, record] of body.entries()) {
+    if (record.kind === 'security' && record.obs?.ok === true && !record.obs.requestedPath) {
+      record.obs.identity = '00112233445566aa:' + (i + 100).toString(16).padStart(32, '0')
+    }
+  }
   if (spec?.failure) {
     const failed = body.find((record) => record.case === spec.failure.case)
     Object.assign(failed, { ok: false, exited: spec.failure.exited, exitCode: spec.failure.exitCode })
@@ -291,6 +302,27 @@ test('W1 plain file through a no-follow handle matches on the 128-bit identity',
   assert.equal(result.state, 'match')
   assert.equal(result.identity, '00112233445566aa:01020304050607080000000000000000')
   assert.equal(result.safeToUnlock, false)
+})
+
+test('W1 rejects impossible link counts even across three consistent directory samples', () => {
+  for (const links of [2 ** 32, 2 ** 53]) {
+    const obs = { ...shapedObs('home'), links }
+    assert.equal(classifyFileObservation(obs).reason, 'standard_info_missing')
+    const run = mockRun({ edit: (body) => {
+      body.find((r) => r.case === 'file:home').obs = obs
+      Object.assign(body.find((r) => r.case === 'same_handle:home'), { before: obs, after: obs })
+      return body
+    } })
+    assert.equal(evaluateJsonl(run).exitCode, 2)
+  }
+})
+
+test('W1 only the case control changes the leaf spelling, never the parent', () => {
+  const before = shapedObs('thread_lock')
+  for (const requestedPath of [before.requestedPath, before.requestedPath.toUpperCase(), 'C:\\other\\T.LOCK']) {
+    const run = mockRun({ edit: replace('case_variant:path', { after: { ...before, requestedPath } }) })
+    assert.equal(evaluateJsonl(run).exitCode, 2)
+  }
 })
 
 test('W1 missing, denied or partial evidence is unknown', () => {
@@ -400,6 +432,9 @@ test('W2 requires valid same-handle identities and unambiguous ACE flags', () =>
 })
 
 test('W2 binds each security record to its own W1 object', () => {
+  const duplicate = secObs({ identity: build('sec:home').obs.identity })
+  const repeated = evaluateJsonl(mockRun({ edit: replace('sec:scratch_root', { obs: duplicate }) }))
+  assert.ok(repeated.collection.errors.includes('duplicate_object:sec:scratch_root'))
   for (const key of Object.keys(shapedPaths)) {
     const name = `sec:${key}`
     const base = build(name).obs
@@ -666,8 +701,43 @@ test('fault records must retain their suite_error case and setup track', () => {
   }
 })
 
+test('W3 the last live check uses the same child before EOF without repeating its command line', () => {
+  const name = 'proc:child_live_recheck'
+  const before = build(name)
+  for (const patch of [
+    { pid: 999 }, { createFiletime: SHIFTED.createFiletime }, { sidClass: 'other' },
+    { wait: 'signaled' }, { waitAfter: 'failed' }, { imageBase: null }, { imageBase: 'other.exe' },
+    { pidWin32: 5 }, { timesWin32: 5 }, { commandLineSha256: undefined }, { commandLineSha256: 'a'.repeat(64) },
+    { commandLine: 'private-marker' },
+  ]) {
+    const result = evaluateJsonl(mockRun({ edit: replace(name, { obs: { ...before.obs, ...patch } }) }))
+    assert.ok(result.collection.errors.includes(`binding_contradiction:${name}`))
+    assert.equal(result.safeToUnlock, false)
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|cmd\.exe \/d \/q/)
+  }
+  for (const recorded of [SHIFTED, { ...RECORDED, pid: 42 }]) {
+    assert.equal(evaluateJsonl(mockRun({ edit: replace(name, { recorded }) })).exitCode, 2)
+  }
+  for (const fault of ['after_child_launch', 'during_child_observation']) {
+    assert.ok(!mockRun({ fault }).includes(name))
+  }
+  for (const patch of [{ pidWin32: 5 }, { timesWin32: undefined }, { commandLine: '' }]) {
+    const fault = 'during_child_observation'
+    const run = mockRun({ fault, edit: replace('proc:child_live', { obs: procObs(patch) }) })
+    assert.equal(evaluateJsonl(run, { fault }).exitCode, 2)
+  }
+  const reordered = mockRun({ edit: (body) => {
+    const index = body.findIndex((r) => r.case === name)
+    const [record] = body.splice(index, 1)
+    body.splice(index + 1, 0, record)
+    return body
+  } })
+  assert.equal(evaluateJsonl(reordered).exitCode, 2)
+  assert.equal(evaluateJsonl(mockRun({ edit: (body) => body.filter((r) => r.case !== name) })).exitCode, 2)
+})
+
 test('process cases require their own held or fresh handle evidence', () => {
-  for (const name of ['proc:self', 'proc:child_live', 'proc:child_after_exit',
+  for (const name of ['proc:self', 'proc:child_live', 'proc:child_live_recheck', 'proc:child_after_exit',
     'proc:child_fresh_open_while_held', 'proc:pid_reuse']) {
     const summary = evaluateJsonl(mockRun({ edit: (body) => body.map((record) => record.case !== name ? record : {
       ...record, obs: { ...record.obs, handleSource: record.obs.handleSource === 'held' ? 'fresh_open' : 'held' },

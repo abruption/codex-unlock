@@ -4,6 +4,7 @@
 // safeToUnlock=false, and missing, denied or ambiguous evidence is `unknown`.
 // A run is judged against the closed MANIFEST below, never against the
 // expectations the producer wrote into its own records.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
@@ -130,7 +131,7 @@ export function classifyFileObservation(obs, options = {}) {
     /^0+$/.test(obs.fileId) || /^f+$/.test(obs.fileId)) {
     return unknown('file_id_128_missing')
   }
-  if (!Number.isInteger(obs.links) || obs.links < 1 ||
+  if (!isUint32(obs.links) || obs.links < 1 ||
     typeof obs.deletePending !== 'boolean' || typeof obs.directory !== 'boolean') {
     return unknown('standard_info_missing')
   }
@@ -402,6 +403,7 @@ export const MANIFEST = Object.freeze([
   procCase('proc:child_live', { state: 'live_same_user' }),
   procCase('proc:child_start_mismatch', u('identity_changed')),
   entry(3, 'mode:child', { kind: 'mode', track: 'W3', expect: u('not_codex_image') }),
+  procCase('proc:child_live_recheck', { state: 'live_same_user' }),
   setup(3, 'eof:child'),
   procCase('proc:child_after_exit', { state: 'exited' }),
   procCase('proc:child_fresh_open_while_held', { state: 'exited' }),
@@ -576,6 +578,12 @@ function checkCleanup(record, spec) {
 
 const SHAPED = ['home', 'lock_dir', 'coordination', 'thread_lock', 'transcript']
 
+function expectedSpelling(original, path, variant) {
+  if (!variant) return original === path
+  const leaf = original.lastIndexOf('\\') + 1
+  return original !== path && path === original.slice(0, leaf) + original.slice(leaf).toUpperCase()
+}
+
 // The manifest enforces presence for the planned prefix (including faults).
 // A locally consistent pair must also refer back to its original object.
 // This cannot detect a swap and restoration between observations.
@@ -604,12 +612,33 @@ function checkShapedFiles(byCase, errors) {
         const allowVariant = name === 'case_variant:path' && side === 'after'
         if (source.state !== 'match' ||
           classifyFileCompare(original.obs, observed, { kind }).state !== 'match' ||
-          (!allowVariant && original.obs.requestedPath !== observed.requestedPath)) {
+          !expectedSpelling(original.obs.requestedPath, observed.requestedPath, allowVariant)) {
           errors.push(`file_binding_contradiction:${name}:${side}`)
         }
       }
     }
   }
+  for (const [name, record] of byCase) {
+    if (record.kind !== 'security' || record.obs?.ok !== true || SHAPED.includes(name.slice(4))) continue
+    if (identities.has(record.obs.identity)) errors.push(`duplicate_object:${name}`)
+    identities.add(record.obs.identity)
+  }
+}
+
+function liveChildSample({ recorded, obs }) {
+  return classifyProcess(recorded, obs).state === 'live_same_user' && obs.handleSource === 'held' &&
+    obs.pidWin32 === 0 && obs.timesWin32 === 0 && typeof obs.imageBase === 'string' && obs.imageBase.trim().length > 0
+}
+
+function sameLiveChild(initial, recheck) {
+  if (!initial || !isDeepStrictEqual(initial.recorded, recheck.recorded)) return false
+  if (!liveChildSample(initial) || !liveChildSample(recheck)) return false
+  const line = initial.obs.commandLine
+  // Command text is mutable. This is a consistency check in addition to
+  // process identity, and never a reason to authorize an action.
+  return typeof line === 'string' && line.trim().length > 0 &&
+    initial.obs.imageBase === recheck.obs.imageBase && !Object.hasOwn(recheck.obs, 'commandLine') &&
+    recheck.obs.commandLineSha256 === createHash('sha256').update(line, 'utf8').digest('hex')
 }
 
 function crossChecks(byCase, env) {
@@ -625,7 +654,12 @@ function crossChecks(byCase, env) {
   }
   const launch = byCase.get('launch:child')
   const live = byCase.get('proc:child_live')
+  const recheck = byCase.get('proc:child_live_recheck')
+  if (recheck && !sameLiveChild(live, recheck)) errors.push('binding_contradiction:proc:child_live_recheck')
   if (live) {
+    if (!liveChildSample(live) || typeof live.obs.commandLine !== 'string' || !live.obs.commandLine.trim()) {
+      errors.push('binding_incomplete:proc:child_live')
+    }
     const bound = live.recorded
     if (!launch || launch.pid !== bound?.pid) errors.push('binding_contradiction:launch:child')
     for (const name of ['proc:child_after_exit', 'proc:child_fresh_open_while_held', 'proc:fresh_open_after_release']) {
