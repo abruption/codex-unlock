@@ -282,7 +282,7 @@ function parseInteger(value: string | null): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-const SHARED_SERVICE_PATTERN = /\b(?:app-server|remote-control|daemon|exec-server)\b/i;
+const SHARED_SERVICE_PATTERN = /\b(?:app-server|remote-control|daemon|exec-server|mcp-server)\b/i;
 // Flattened evidence has no verified argv boundaries. Recognize standalone
 // remote option spellings (including equals forms), even inside prompt text,
 // without treating unrelated longer option names as these options.
@@ -336,8 +336,9 @@ export const CODEX_EXEC_CYBER_GRAMMAR = Object.freeze({
 });
 
 // Deliberately bounded grammar from the baseline's CLI source and root,
-// exec, and resume help. Unknown options/modes (including variadic --image) do
-// not authorize an owner. New Codex grammar requires explicit verification.
+// exec, and resume help. Unknown options and recognized unsupported modes
+// refuse. A single unreserved root operand can be an interactive prompt.
+// New Codex grammar requires explicit verification.
 const ROOT_VALUE_OPTIONS = new Set([
   "--config", "-c", "--enable", "--disable", "--model", "-m",
   "--profile", "-p", "--sandbox", "-s", "--ask-for-approval", "-a",
@@ -349,11 +350,12 @@ const ROOT_FLAGS = new Set([
   "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--dangerously-bypass-hook-trust",
   "--worktree", "--search", "--no-alt-screen", "--no-daemon",
 ]);
-const SHARED_MODES = new Set(["app-server", "remote-control", "daemon", "exec-server"]);
+const SHARED_MODES = new Set(["app-server", "remote-control", "daemon", "exec-server", "mcp-server"]);
 const OTHER_MODES = new Set([
   "agents", "review", "login", "logout", "mcp", "plugin", "app", "completion",
   "update", "doctor", "sandbox", "debug", "apply", "a", "queue", "archive",
   "delete", "migrate-rollouts", "unarchive", "cloud", "features", "help",
+  "execpolicy", "cloud-tasks", "responses-api-proxy", "tcp-tunnel", "stdio-to-uds",
 ]);
 const EXEC_VALUE_OPTIONS = new Set([
   "--thread-source", "--output-schema", "--color", "--output-last-message", "-o",

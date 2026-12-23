@@ -198,7 +198,7 @@ Owner mode uses the image base name and the flattened command line from
 text must lie inside the buffer actually returned before it is read. The
 shared-service spellings are the same regular expressions as the flattened
 checks in [`src/process.ts`](../../src/process.ts); a unit test fails if they
-drift. `app-server`, `daemon`, `remote-control`, `exec-server` and
+drift. `app-server`, `daemon`, `remote-control`, `exec-server`, `mcp-server` and
 `--remote` are `refuse/shared_service`. A non-Codex image is
 `unknown/not_codex_image`. Because no Windows Codex argument grammar has been
 observed (W7), every other Codex command line stays

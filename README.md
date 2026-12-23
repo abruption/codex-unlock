@@ -48,7 +48,7 @@ cache after printing the primary result; see [update behavior](docs/cli-referenc
 `unlock` sends `SIGTERM` only after revalidation confirms that exactly one
 same-user Codex process owns the target lock. That process must hold exactly one
 thread lock, and its stable transcript must end in `task_complete`. Shared
-app-server, Remote Control, daemon, and uncertain owners are refused. `unlock`
+app-server, mcp-server, Remote Control, daemon, and uncertain owners are refused. `unlock`
 never deletes native lock files, forces an unlock, or sends `SIGKILL`. See the
 [safety model](docs/cli-reference.md#safety-model).
 

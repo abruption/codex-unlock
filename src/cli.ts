@@ -54,7 +54,7 @@ Safety:
   unlock never deletes a lock file and never
   sends SIGKILL. It refuses unless the lock has one stable Codex owner, that
   owner holds no other thread locks, and the stable transcript ends in
-  task_complete. Shared app-server and Remote Control owners are refused.
+  task_complete. Shared app-server, mcp-server and Remote Control owners are refused.
 `;
 
 type RequestedCommand = CommandName | "check-install";

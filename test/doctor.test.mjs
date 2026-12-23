@@ -595,6 +595,7 @@ test("terminal width variables cannot hide a shared app-server owner", async (t)
 test("real kernel argv separates prompt and path words on Linux, while macOS remains conservative", async (t) => {
   for (const args of [
     ["exec", "fix the daemon"],
+    ["exec", "explain mcp-server usage"],
     ["--yolo", "exec", "fix the daemon"],
     ["--not-so-yolo", "exec", "fix the daemon"],
     ["exec", "--experimental-json", "fix the daemon"],
@@ -626,6 +627,9 @@ test("real-lock service modes and uncertain argv refuse unlock without SIGTERM",
     ["-C", "/work/ordinary", "remote-control"],
     ["daemon"],
     ["exec-server"],
+    // The bare spelling isolates this marker even on flattened macOS ps.
+    ["mcp-server"],
+    ["--no-daemon", "mcp-server"],
     ["--remote", "unix:///example"],
     ["--remote=unix:///example"],
     ["--remote-auth-token-env", "EXAMPLE_TOKEN_NAME"],

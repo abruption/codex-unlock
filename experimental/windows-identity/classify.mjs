@@ -40,7 +40,7 @@ const SELF_EQUIVALENT = new Set(['self', 'owner_rights'])
 // line is a single string whose argv split is program-defined, so only the
 // conservative flattened form is applied. classify.test.mjs asserts that these
 // copies still equal the production source.
-export const SHARED_SERVICE_PATTERN = /\b(?:app-server|remote-control|daemon|exec-server)\b/i
+export const SHARED_SERVICE_PATTERN = /\b(?:app-server|remote-control|daemon|exec-server|mcp-server)\b/i
 export const FLATTENED_REMOTE_OPTION_PATTERN = /(?:^|\s)--(?:remote|remote-auth-token-env)(?=\s|=|$)/i
 
 const HEX16 = /^[0-9a-f]{16}$/
