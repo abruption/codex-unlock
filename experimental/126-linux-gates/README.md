@@ -24,7 +24,8 @@ script are imported. #137 source was read from an isolated `git archive` of
 | --- | --- |
 | Holders, inherited-lock fixtures, lock owners, unlock paths | None. Stop = stdin EOF or a runner-owned release file, waited for with a bound; an expired bound is `incomplete`, never escalated |
 | Inspector child (`runIsolated`) | None from the runner; past its bound it gets stdin EOF and is left running (`incomplete`) |
-| Bounded `spawnSync` diagnostics: compiler, `--version`, `lsof -v`, build `git`/`npm`, the test lock prober | Node sends SIGTERM to that diagnostic process if its timeout expires |
+| G2 lock prober | Closes its own probe descriptor, reports the result and exits on stdin EOF or after its 10 s wait. A missed wait fails the check without signaling the prober |
+| Bounded `spawnSync` diagnostics: compiler, `--version`, `lsof -v`, build `git`/`npm` | Node sends SIGTERM to that diagnostic process if its timeout expires |
 | Product diagnostics inside the inspector (`lsof`, `ps`) | The product's timeout sends SIGTERM then SIGKILL to the timed-out diagnostic's own process group |
 
 No recorded run proves that every one of these paths was signal-free. The
@@ -385,7 +386,7 @@ after a signal must be reported, never escalated.
 
 | Check | Fixture | Bound and confirmation |
 | --- | --- | --- |
-| direct holder | Python flock holder | ready/stop bounded; exit 0 with no signal and no stdin error required |
+| direct holder | One Python process holds an exclusive flock, duplicates that FD and independently opens the same file. The independent attempt must contend | PID and start ticks bracket the samples. The original and duplicate must each report one exact granted WRITE row. The independent open must report none. Require exit 0 on EOF with no signal or stdin error, then confirm a fresh nonblocking acquire |
 | inherited description | Parent takes the flock, starts a grandchild with the FD and **no inherited stdio**, then exits. The grandchild's control channel is a runner-owned directory: it writes `ready.json` (PID, start ticks, FD), holds until `release` exists or its own 20 s lifetime, closes the FD and writes `exit.json` | parent exit bounded (5 s); ready, exit record and instance end each bounded (5 s). The grandchild's start ticks are checked before and after the measurements. Exit is confirmed by its own record plus the instance no longer being live with those ticks. Lock `free` after release. Any expired bound fails as incomplete |
 | epoll fdinfo | this Node process's epoll FD | reads `tfd:` lines; shows the read path reaches `show_fdinfo`, not a wait |
 
@@ -395,6 +396,21 @@ suspected from source, not reproduced on Linux. The handshake above removes
 the dependency. On macOS only the Python handshake logic was exercised: it
 reached ready, held after parent exit and closed stdin, then released and
 freed. `/proc` parts are absent on macOS.
+
+The direct and inherited controls check descriptor links, device and inode
+around each regular-file sample. They bound `fdinfo` to 64 KiB and the
+global table to 1 MiB in the direct control or the G4 model's 64 KiB limit
+in the inherited control. Each probe checks the exact file it opened
+against the original identity. Malformed, foreign-target and truncated lock records
+fail the descriptor check. Blocked and read rows are distinct from a held
+exclusive flock. The byte caps do not bound kernel syscall duration.
+
+On 2026-12-23 the direct and inherited controls passed locally on Linux arm64
+(kernel 7.0.0, Node 24.24.0 and 26.15.1) with private fixtures on an ext filesystem.
+The duplicate and the independent open shared a PID and inode but differed
+in their lock evidence. This is an observation about synthetic descriptors.
+It does not establish sole control, close the sampling gaps in G4, or
+authorize any production signal.
 
 ## Running
 
