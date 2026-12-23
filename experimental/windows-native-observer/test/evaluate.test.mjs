@@ -891,6 +891,31 @@ function code(text) {
 const PS_CODE = code(PS)
 const CHECK_CODE = code(CHECK)
 
+test('W7 Defender evidence requires three measured booleans and a matching hypothesis', () => {
+  for (const field of ['amServiceEnabled', 'realTimeProtectionEnabled', 'antivirusEnabled']) {
+    for (const [value, verdict] of [[true, 'match'], [false, 'mismatch'], [null, 'unknown'],
+      [undefined, 'unknown'], [1, 'unknown'], ['false', 'unknown'], [[true], 'unknown']]) {
+      const run = idealRun('medium')
+      const evidence = find(run.preflight.records, 'host.defender').observed
+      if (value === undefined) delete evidence[field]
+      else evidence[field] = value
+      assert.equal(row(evaluate(run), 'PF-defender').verdict, verdict, field)
+    }
+  }
+  for (const observed of [
+    { ok: true, state: 'unknown', reason: 'defender_status_unavailable' },
+    { ok: true, amServiceEnabled: false, realTimeProtectionEnabled: true, antivirusEnabled: 'true' },
+  ]) {
+    const bad = idealRun('medium')
+    find(bad.preflight.records, 'host.defender').observed = observed
+    assert.equal(row(evaluate(bad), 'PF-defender').verdict, 'unknown')
+  }
+  const drift = idealRun('medium')
+  const item = find(drift.preflight.records, 'host.defender')
+  item.expect = { amServiceEnabled: true, realTimeProtectionEnabled: true }
+  assert.ok(row(evaluate(drift), 'PF-defender').reasons.includes('expectation_drift'))
+})
+
 test('README embeds the generated expectation table verbatim', () => {
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const start = readme.indexOf('<!-- expectations:start -->\n')
@@ -1184,12 +1209,14 @@ test('W6 validates every session stamp and measures target and observer sessions
   const mixed = idealRun('medium')
   mixed.preflight.records[0].integrity.sessionId = 2
   assert.ok(evaluate(mixed).problems.includes('preflight:mixed_session'))
+  assert.equal(pairSummaries(evaluate(mixed), evaluate(idealRun('high'))).status, 'unknown')
   const summaries = [['medium', 0x7fffffff], ['high', 0]].map(([label, value]) => {
     const run = idealRun(label)
     for (const file of [run.preflight, run.observe]) {
       for (const r of file.records) {
         r.integrity.sessionId = value
         if (r.step === 'token.self') r.observed.sessionId = value
+        if (r.step.startsWith('process.')) r.observed.sessionId = label === 'medium' ? 7 : 8
       }
     }
     return evaluate(run, { expectedLabel: label })
@@ -1197,6 +1224,7 @@ test('W6 validates every session stamp and measures target and observer sessions
   assert.equal(pairSummaries(...summaries).status, 'compared')
   for (const summary of summaries) {
     assert.deepEqual(row(summary, 'PF-token').values, [{ elevationType: 1 }])
+    assert.doesNotMatch(JSON.stringify(summary.rows.map((r) => r.values)), /sessionId/)
   }
 })
 
@@ -1212,11 +1240,13 @@ test('W6 session changes cannot qualify a self token, target sample or fixture c
     if (r.step === 'token.self') r.observed.sessionId = 2
   }
   assert.ok(row(evaluate(drift), 'OB-token').reasons.includes('session_differs_from_preflight'))
+  assert.equal(pairSummaries(evaluate(drift), evaluate(idealRun('high'))).status, 'fail')
   for (const [step, id2] of [['process.sample', 'OB-process-sample'], ['process.identity_after', 'OB-process-after']]) {
     const changed = idealRun('medium')
     find(changed.observe.records, step, step === 'process.sample' ? 1 : null).observed.sessionId = 2
     const reason = step === 'process.sample' ? 'target_session_changed#1' : 'target_session_changed'
     assert.ok(row(evaluate(changed), id2).reasons.includes(reason))
+    assert.equal(pairSummaries(evaluate(changed), evaluate(idealRun('high'))).status, 'fail')
   }
   const mixed = labRun('medium')
   mixed.meta.records[0].integrity.sessionId = 3

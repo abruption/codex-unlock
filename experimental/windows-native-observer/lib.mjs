@@ -994,11 +994,11 @@ function fixtureRowReasons(r, ids, usable) {
 }
 
 export function fixtureSummary({ lab, meta, expectedLabel }) {
-  const problems = [...lab.problems.map((p) => `lab:${p}`), ...meta.problems.map((p) => `meta:${p}`)]
+  const problems = lab.problems.map((p) => `lab:${p}`)
   // The fixture producer is not bound to its own bytes/run/source, so its
   // evidence can never be a successful gate. This is unconditional.
   problems.push('fixture_producer_unbound')
-  const mv = validateObserverFile(meta.records, 'fixture-meta', [])
+  const mv = validateObserverFile(meta.records, 'fixture-meta', meta.problems)
   problems.push(...mv.problems.map((p) => `meta:${p}`))
   const tokens = meta.records.filter((r) => r.step === 'token.self')
   if (tokens.length !== 1 || tokens[0].observed?.ok !== true || tokens[0].observed.tokenOpened !== true ||

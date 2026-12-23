@@ -382,7 +382,7 @@ export const EXPECTATIONS = Object.freeze([
     basis: 'entries created by the version command are recorded' },
   { id: 'PF-execution-policy', mode: 'preflight', step: 'host.execution_policy', hypothesis: null, gates: ['W6', 'W7'],
     basis: 'existing policy is recorded; it is never changed' },
-  { id: 'PF-defender', mode: 'preflight', step: 'host.defender', hypothesis: { amServiceEnabled: true, realTimeProtectionEnabled: true }, gates: ['W7'],
+  { id: 'PF-defender', mode: 'preflight', step: 'host.defender', hypothesis: { amServiceEnabled: true, realTimeProtectionEnabled: true, antivirusEnabled: true }, gates: ['W7'],
     basis: 'W7 requires a host where Defender is already enabled; it is never enabled or changed here' },
   { id: 'PF-volume', mode: 'preflight', step: 'host.volume', hypothesis: null, gates: ['W7'],
     basis: 'the W7 disposable-home environment is measured as NTFS; ReFS belongs to separate W1 research' },
@@ -404,7 +404,7 @@ export const EXPECTATIONS = Object.freeze([
     basis: 'query-only handle to the declared PID is live, same-user, and its image equals the manifest binary path' },
   { id: 'OB-process-token', mode: 'observe', step: 'process.identity', derive: 'codexToken', compare: ['elevationType'], gates: ['W6'],
     basis: 'target integrity SID equals the declared label SID and a valid measured elevationType is retained for W6; denial is unknown' },
-  { id: 'OB-process-sample', mode: 'observe', step: 'process.sample', perSample: true, derive: 'sampleProcess', gates: ['W3', 'W7'],
+  { id: 'OB-process-sample', mode: 'observe', step: 'process.sample', perSample: true, derive: 'sampleProcess', gates: ['W3', 'W6', 'W7'],
     basis: 'before each sample\'s active operations the declared PID is re-queried and must still be the same live, same-user instance, at the same creation FILETIME, image and integrity' },
   { id: 'OB-lockdir', mode: 'observe', step: 'lockdir.identity', perSample: true, hypothesis: { directory: true, reparse: false }, gates: ['W7'],
     basis: 'thread-writer-locks is a plain directory inside the disposable home' },
@@ -436,7 +436,7 @@ export const EXPECTATIONS = Object.freeze([
     basis: 'Restart Manager opener candidates only, with every role recomputed from the control record; never holder evidence' },
   { id: 'OB-coordination-range', mode: 'observe', step: 'coordination.range', measurable: false, hypothesis: { range: 'rust' }, gates: ['W7'],
     basis: 'Codex holds the coordination lock only transiently; a passive observer cannot measure its range' },
-  { id: 'OB-process-after', mode: 'observe', step: 'process.identity_after', derive: 'processAfterLive', gates: ['W3', 'W7'],
+  { id: 'OB-process-after', mode: 'observe', step: 'process.identity_after', derive: 'processAfterLive', gates: ['W3', 'W6', 'W7'],
     basis: 'the same process instance (equal PID and creation FILETIME) is still live after all samples; a failure here cannot undo operations already performed' },
 ])
 
