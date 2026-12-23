@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   rename,
+  rm,
   symlink,
   unlink,
   writeFile,
@@ -37,10 +38,11 @@ import {
   THREAD_ID,
   commandOwner,
   fixture,
+  leaseEvidence,
   otherLockPath,
   runCli,
   stopChild,
-  waitForUnlockLeaseContention,
+  waitForUnlockLeaseReady,
 } from "./helpers/owner-fixture.mjs";
 
 test("classifies an unlocked lock file as stale residue", async () => {
@@ -281,15 +283,26 @@ test("concurrent CLI unlock attempts send at most one SIGTERM", async (t) => {
   ];
   const competingArgs = [...firstArgs.slice(0, -1), "250"];
   const invocations = await overlappingUnlocks(value.codexHome, firstArgs, competingArgs);
-  const results = invocations.map((invocation) => JSON.parse(invocation.stdout));
-  const signaled = results.filter((result) => result.signalSent === "SIGTERM");
-
-  assert.equal(signaled.length, 1, JSON.stringify(results, null, 2));
-  assert.equal(signaled[0].outcome, "unlocked", JSON.stringify(results, null, 2));
-  const competing = results.find((result) => result.signalSent === null);
-  assert.equal(competing?.outcome, "refused", JSON.stringify(results, null, 2));
-  assert.deepEqual(competing?.reasons, ["concurrent_unlock_in_progress"]);
+  assertExclusiveUnlock(invocations);
 });
+
+function assertExclusiveUnlock(invocations) {
+  const diagnostic = invocations.map(leaseEvidence).join("\n");
+  const [first, competing] = invocations.map(({ code, signal, stdout }, index) => {
+    assert.equal(signal, null, diagnostic);
+    assert.equal(code, index === 0 ? 0 : 2, diagnostic);
+    assert.ok(stdout, diagnostic);
+    try {
+      return JSON.parse(stdout);
+    } catch {
+      assert.fail(diagnostic);
+    }
+  });
+  assert.ok(first.signalSent === "SIGTERM" && first.outcome === "unlocked", diagnostic);
+  assert.ok(competing.signalSent === null && competing.outcome === "refused", diagnostic);
+  assert.ok(Array.isArray(competing.reasons) && competing.reasons.length === 1 &&
+    competing.reasons[0] === "concurrent_unlock_in_progress", diagnostic);
+}
 
 function unlockArgs(codexHome, stabilityMs = "250") {
   return [
@@ -312,19 +325,31 @@ function environmentWithout(names, additions = {}) {
 async function overlappingUnlocks(codexHome, firstArgs, competingArgs,
   firstEnv = process.env, competingEnv = process.env) {
   const release = join(codexHome, "test-lease-release");
+  const ready = `${release}.ready`;
+  assert.equal(existsSync(ready), false);
+  assert.equal(existsSync(release), false);
+  let closed = false;
   const first = runCli(firstArgs, {
     ...firstEnv,
     CODEX_UNLOCK_TEST_LEASE_RELEASE: release,
-  }, ["--import", new URL("./helpers/lease-barrier.mjs", import.meta.url).href]);
+  }, ["--import", new URL("./helpers/lease-barrier.mjs", import.meta.url).href], 60_000)
+    .finally(() => { closed = true; });
   let competing;
+  let failure;
   try {
-    await waitForUnlockLeaseContention(codexHome);
-    competing = await runCli(competingArgs, competingEnv);
-  } finally {
-    await writeFile(release, "release");
-    await first;
+    await waitForUnlockLeaseReady(ready, first);
+    competing = await runCli(competingArgs, competingEnv, [], 20_000);
+  } catch (error) {
+    failure = error;
   }
-  return [await first, competing];
+  try {
+    if (!closed) await writeFile(failure ? `${release}.abort` : release, "", { flag: "wx" });
+  } catch {
+    failure ??= new Error("could not release the test lease barrier");
+  }
+  const result = await first;
+  if (failure) throw new Error(`${failure.message} ${leaseEvidence(result)}`);
+  return [result, competing];
 }
 
 test("concurrent CLI unlocks from different TMPDIR and XDG_RUNTIME_DIR send one SIGTERM", async (t) => {
@@ -339,12 +364,43 @@ test("concurrent CLI unlocks from different TMPDIR and XDG_RUNTIME_DIR send one 
     environmentWithout(["XDG_RUNTIME_DIR"], { TMPDIR: runtimeDirectory }),
     environmentWithout(["TMPDIR"], { XDG_RUNTIME_DIR: runtimeDirectory }),
   );
-  const results = invocations.map((invocation) => JSON.parse(invocation.stdout));
-  const signaled = results.filter((result) => result.signalSent === "SIGTERM");
+  assertExclusiveUnlock(invocations);
+});
 
-  assert.equal(signaled.length, 1, JSON.stringify(results, null, 2));
-  const competing = results.find((result) => result.signalSent === null);
-  assert.deepEqual(competing?.reasons, ["concurrent_unlock_in_progress"]);
+test("lease failure diagnostics exclude arbitrary values and malformed output", () => {
+  const record = { code: 2, signal: null, stderr: "private" };
+  const stdout = JSON.stringify({
+    inspection: { classification: "/private/path", blockers: ["private", {}, ["private"], "lock_probe_unknown"] },
+    outcome: "private", signalSent: "private", changed: "private", reasons: ["private"],
+  });
+  const message = leaseEvidence({ ...record, stdout });
+  assert.match(message, /lock_probe_unknown/);
+  assert.doesNotMatch(message, /private/);
+  assert.equal(leaseEvidence({ ...record, stdout: "private" }), "(code 2, signal null) inspection unavailable");
+});
+
+test("an early CLI refusal cannot announce lease readiness", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "codex-early-refusal-"));
+  const marker = join(home, "signal-received");
+  const value = await fixture("task_started", {
+    codexHome: home, ownerEnv: { CODEX_FIXTURE_SIGTERM_MARKER: marker },
+  });
+  t.after(async () => {
+    await stopChild(value.child);
+    await rm(home, { recursive: true });
+  });
+  const args = unlockArgs(value.codexHome);
+  await assert.rejects(overlappingUnlocks(value.codexHome, args, args), (error) => {
+    assert.match(error.message, /first unlock exited before lease readiness \(code 2, signal null\)/);
+    assert.match(error.message, /transcript_last_event_not_task_complete/);
+    assert.match(error.message, /"outcome":"refused","signalSent":null,"changed":false/);
+    return true;
+  });
+  assert.equal(existsSync(join(value.codexHome, "test-lease-release.ready")), false);
+  assert.equal(existsSync(join(value.codexHome, "test-lease-release")), false);
+  assert.equal(existsSync(marker), false);
+  assert.equal(value.child.exitCode, null);
+  assert.equal(value.child.signalCode, null);
 });
 
 test("aliased Codex homes share one unlock lease", async (t) => {

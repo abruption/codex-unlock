@@ -1,12 +1,13 @@
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
 
-import { acquireUnlockLease } from "../../dist/coordination.js";
 import { collectCliOutput } from "./cli-output.mjs";
 
 export const THREAD_ID = "01a089e8-3731-7202-ba68-0f4b0a3b2711";
@@ -115,22 +116,57 @@ export async function stopChild(child) {
   }
 }
 
-export async function runCli(args, env = process.env, nodeArgs = []) {
+export async function runCli(args, env = process.env, nodeArgs = [], timeout = 0) {
   const child = spawn(process.execPath, [...nodeArgs, resolve("dist/cli.js"), ...args], {
     env,
+    timeout,
     stdio: ["ignore", "pipe", "pipe"],
   });
   return collectCliOutput(child);
 }
 
-export async function waitForUnlockLeaseContention(codexHome, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const attempt = acquireUnlockLease(codexHome, THREAD_ID);
-    if (attempt.status === "contended") return;
-    if (attempt.status === "acquired") attempt.lease.release();
-    else throw new Error(`could not observe unlock lease: ${attempt.reason}`);
-    await delay(25);
+// These diagnostics reach CI even if CLI output is malformed. Only report
+// known codes and scalars, never command lines, paths or raw error details.
+const LEASE_CODES = new Set([
+  "classification_unknown", "concurrent_unlock_in_progress", "lock_opener_lookup_failed",
+  "lock_owner_not_unique", "lock_owner_identity_not_stable", "lock_owner_identity_incomplete",
+  "lock_owner_unavailable", "owner_lock_file_lookup_failed", "lock_probe_unknown",
+  "transcript_last_event_not_task_complete", "transcript_not_stable",
+]);
+
+export function leaseEvidence({ code, signal, stdout }) {
+  const exit = `code ${code}, signal ${signal}`;
+  try {
+    const { inspection, outcome, signalSent, changed, reasons } = JSON.parse(stdout);
+    const codes = (values) => Array.isArray(values) ? values.map((value) => {
+      if (LEASE_CODES.has(value)) return value;
+      if (typeof value === "string" && value.startsWith("unlock_coordination_failed:")) {
+        return "unlock_coordination_failed:<redacted>";
+      }
+      return "<redacted>";
+    }) : null;
+    return `(${exit}) ${JSON.stringify({
+      classification: ["absent", "stale_residue", "live_owner", "unknown"].includes(inspection?.classification)
+        ? inspection.classification : "<redacted>",
+      blockers: codes(inspection?.blockers),
+      outcome: ["unlocked", "refused", "not_locked", "failed"].includes(outcome) ? outcome : "<redacted>",
+      signalSent: [null, "SIGTERM"].includes(signalSent) ? signalSent : "<redacted>",
+      changed: typeof changed === "boolean" ? changed : null,
+      reasons: codes(reasons),
+    })}`;
+  } catch {
+    return `(${exit}) inspection unavailable`;
   }
-  throw new Error("timed out waiting for the first unlock lease");
+}
+
+export async function waitForUnlockLeaseReady(ready, first) {
+  const deadline = performance.now() + 15_000;
+  while (performance.now() < deadline) {
+    if (existsSync(ready)) return;
+    const exited = await Promise.race([first, delay(25, null)]);
+    if (exited) {
+      throw new Error("first unlock exited before lease readiness");
+    }
+  }
+  if (!existsSync(ready)) throw new Error("timed out waiting for the first unlock lease");
 }

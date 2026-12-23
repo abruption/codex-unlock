@@ -12,6 +12,7 @@ const close = fs.closeSync;
 const flock = addon.flockSync;
 const leases = new Set();
 const release = process.env.CODEX_UNLOCK_TEST_LEASE_RELEASE;
+if (!release) throw new Error("missing test lease barrier path");
 fs.openSync = (path, ...args) => {
   const fd = open(path, ...args);
   if (typeof path === "string" && basename(dirname(path)) === "codex-unlock" &&
@@ -28,9 +29,19 @@ syncBuiltinESMExports();
 addon.flockSync = (fd, operation) => {
   const result = flock(fd, operation);
   if (operation === "exnb" && leases.delete(fd)) {
+    // Announce successful acquisition without making the observer take
+    // the same lease. A marker failure must fail this harness immediately.
+    try {
+      fs.writeFileSync(`${release}.ready`, "", { flag: "wx" });
+    } catch {
+      process.stderr.write("test lease readiness marker failed\n");
+      process.exit(70);
+    }
     const deadline = performance.now() + 30_000;
     while (!fs.existsSync(release)) {
-      if (performance.now() >= deadline) throw new Error("lease barrier timed out");
+      // A failed harness must not let a late first CLI continue to signal.
+      if (fs.existsSync(`${release}.abort`)) process.exit(72);
+      if (performance.now() >= deadline) process.exit(71);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
