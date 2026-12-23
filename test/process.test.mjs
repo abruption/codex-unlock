@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
+  findLockOpeners,
+  inspectProcess,
+  lockFilesOpenedByProcess,
   originalProcessExited,
+  overrideDiagnosticExecutableForTesting,
   parseLsofFiles,
   parseLsofProcesses,
   parseProcCommandLine,
@@ -11,6 +18,32 @@ import {
   processStartTimeFromCommand,
   reconcileArguments,
 } from "../dist/process.js";
+
+test("every lsof invocation requests numeric addresses and ports exactly once", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "codex-lsof-arguments-"));
+  const recorder = join(root, "lsof");
+  t.after(async () => {
+    overrideDiagnosticExecutableForTesting("lsof", null);
+    await rm(root, { recursive: true });
+  });
+  await writeFile(recorder, '#!/bin/sh\nprintf "%s\\000" "$@" > "$0.args"\n', { mode: 0o700 });
+  overrideDiagnosticExecutableForTesting("lsof", recorder);
+  const args = async () => {
+    const raw = await readFile(`${recorder}.args`, "utf8");
+    assert.ok(raw.endsWith("\0"), "expected a complete NUL-terminated argv record");
+    return raw.slice(0, -1).split("\0");
+  };
+  await findLockOpeners(recorder);
+  assert.deepEqual(await args(), ["-nP", "-F0pcu", "--", recorder]);
+
+  // Outside the supported kernels' PID range, so /proc/<pid>/cwd cannot
+  // satisfy this lookup and both platforms exercise the lsof fallback.
+  const pid = 2_147_483_647;
+  await inspectProcess({ pid, command: "codex", uid: null });
+  assert.deepEqual(await args(), ["-nP", "-a", "-p", String(pid), "-d", "cwd", "-Fn"]);
+  await lockFilesOpenedByProcess(pid, recorder);
+  assert.deepEqual(await args(), ["-nP", "-a", "-p", String(pid), "-F0fDin"]);
+});
 
 test("parses null-delimited lsof process fields", () => {
   assert.deepEqual(parseLsofProcesses("p42\0ccodex\0u501\0\np7\0cnode\0u502\0"), [

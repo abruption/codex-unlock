@@ -508,6 +508,8 @@ test("a warning only in per-PID lock-set discovery refuses before SIGTERM", asyn
   assert.equal(decoded.inspection.openers.length, 1);
   assert.deepEqual(decoded.inspection.ownerLockFiles, []);
   assert.ok(decoded.inspection.blockers.includes("owner_lock_file_lookup_failed"));
+  assert.ok(!decoded.inspection.blockers.includes("owner_holds_other_thread_locks"));
+  assert.doesNotMatch(result.stdout, /synthetic incomplete lock set/);
   assert.equal(decoded.inspection.safeToUnlock, false);
   assert.equal(decoded.signalSent, null);
   assert.equal(decoded.outcome, "refused");

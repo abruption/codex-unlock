@@ -1,5 +1,10 @@
 # CLI reference
 
+Every `lsof` invocation uses `-nP` for numeric network addresses and ports.
+An owner lock-set lookup failure during inspection reports
+`owner_lock_file_lookup_failed` without inferring extra locks. A failed
+final lookup before signaling reports `owner_lock_set_unknown_before_signal`
+with a `lookup_failed` or `lookup_threw` suffix. Both paths refuse recovery.
 Process discovery treats explicit `lsof` diagnostic output as incomplete
 evidence even when the command exits successfully, and recovery refuses.
 An empty diagnostic stream does not guarantee that every process was visible;
