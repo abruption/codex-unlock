@@ -95,6 +95,26 @@ test("absent native coordinator stays unknown without creating any file", async 
   assert.throws(() => statSync(join(value.codexHome, "thread-writer-locks", ".coordination.lock")), /ENOENT/);
 });
 
+test("unreaped fixture EOF under guard contention fails closed without leaving a holder", async (t) => {
+  const value = await fixture("task_complete", { unreapedParent: true });
+  let reaped = false;
+  t.after(async () => {
+    if (!reaped) await stopChild(value.child);
+    if (guardedProbeOnce(value.lockPath).status === "free") await rm(value.codexHome, { recursive: true });
+  });
+  const guard = await holdGuard(t, value.lockPath);
+  try {
+    await assert.rejects(stopChild(value.child), /fixture lock release unconfirmed/);
+    assert.equal(value.child.exitCode, 3);
+  } finally {
+    reaped = value.child.exitCode !== null;
+    const released = once(guard, "exit");
+    guard.stdin.end("release\n");
+    await released;
+  }
+  assert.equal(guardedProbeOnce(value.lockPath).status, "free");
+});
+
 test("native guard contention retries within its monotonic acquisition budget", async (t) => {
   const value = await emptyLock();
   const child = await holdGuard(t, value.path);

@@ -27,6 +27,7 @@ import {
   unlockInspectedThread,
   unlockThread,
 } from "../dist/doctor.js";
+import { guardedProbeOnce } from "../dist/native-coordination.js";
 import { LEASE_DIRECTORY_NAME, acquireUnlockLease } from "../dist/coordination.js";
 import { formatInspectionEvidence } from "./helpers/inspection-evidence.mjs";
 import {
@@ -908,14 +909,47 @@ async function unlockResultValidator() {
   return new Ajv2020({ strict: true, allowUnionTypes: true }).compile(schema);
 }
 
-function killQuietly(pid) {
-  if (!pid) return;
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch {
-    // Already gone.
-  }
-}
+test("an unreaped owner releases its real lock on early refusal without a signal", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "codex-unreaped-refusal-"));
+  const marker = join(home, "unexpected-signal");
+  const value = await fixture("task_started", {
+    codexHome: home, unreapedParent: true, ownerEnv: { CODEX_FIXTURE_SIGTERM_MARKER: marker },
+  });
+  t.after(async () => {
+    await stopChild(value.child);
+    await rm(home, { recursive: true });
+  });
+  const inspection = await inspectThread(THREAD_ID, value.options);
+  assert.equal(inspection.safeToUnlock, false);
+  assert.ok(inspection.blockers.includes("transcript_last_event_not_task_complete"));
+  assert.equal(guardedProbeOnce(value.lockPath).status, "held");
+  await assert.rejects(commandOwner(value.child, { action: "title" }), /accepts EOF only/);
+  await stopChild(value.child);
+  assert.equal(value.child.exitCode, 0);
+  assert.equal(guardedProbeOnce(value.lockPath).status, "free");
+  await assert.rejects(access(marker), { code: "ENOENT" });
+});
+
+test("an unreaped owner that fails before readiness is collected", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "codex-unreaped-setup-"));
+  const lockPath = join(home, "thread-writer-locks", `${THREAD_ID}.lock`);
+  let unexpected;
+  t.after(async () => {
+    if (unexpected) await stopChild(unexpected.child);
+    if (guardedProbeOnce(lockPath).status === "free") await rm(home, { recursive: true });
+  });
+  await assert.rejects(async () => {
+    unexpected = await fixture("task_complete", {
+      codexHome: home, unreapedParent: true, additionalLockPaths: [join(home, "absent.lock")],
+    });
+  }, (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.errors[0].message, /owner ended before readiness/);
+    assert.match(error.errors[1].message, /did not exit cleanly/);
+    return true;
+  });
+  assert.equal(guardedProbeOnce(lockPath).status, "free");
+});
 
 test("an unreaped zombie owner counts as exited", async (t) => {
   const value = await fixture("task_complete", { unreapedParent: true });
@@ -924,7 +958,6 @@ test("an unreaped zombie owner counts as exited", async (t) => {
   assert.equal(inspection.safeToUnlock, true, inspection.blockers.join(","));
   const ownerPid = inspection.owner.pid;
   assert.notEqual(ownerPid, value.child.pid);
-  t.after(() => killQuietly(ownerPid));
 
   const result = await runCli(
     ["unlock", THREAD_ID, "--json", "--codex-home", value.codexHome, "--stability-ms", "250"],

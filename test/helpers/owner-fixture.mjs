@@ -8,6 +8,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
 
+import { guardedProbeOnce } from "../../dist/native-coordination.js";
 import { collectCliOutput } from "./cli-output.mjs";
 
 export const THREAD_ID = "01a089e8-3731-7202-ba68-0f4b0a3b2711";
@@ -16,9 +17,112 @@ export const OWNER_FIXTURE = resolve("test/fixtures/codex");
 export const DIAGNOSTIC_OVERRIDE = resolve("test/helpers/diagnostic-override.mjs");
 export const POST_SIGNAL_FAULT = resolve("test/helpers/post-signal-fault.mjs");
 export const SUCCESSOR_FIXTURE = resolve("test/fixtures/successor.mjs");
-const UNREAPED_PARENT =
-  "my $pid = fork(); die \"fork: $!\" unless defined $pid; " +
-  "if ($pid == 0) { exec { $ARGV[0] } @ARGV or die \"exec: $!\"; } sleep 600;";
+// The parent leaves its child unreaped throughout the observation. It owns
+// the only write end of a separate pipe to the owner. Closing the controller
+// input releases a surviving owner without sending anything to a numeric PID.
+// Control error or lifetime exhaustion also closes the pipe and fails the run.
+const UNREAPED_PARENT = String.raw`
+  use strict;
+  use Errno;
+  use POSIX qw(WNOHANG);
+  pipe(my $read, my $write) or die "pipe failed";
+  my $pid = fork();
+  die "fork failed" unless defined $pid;
+  if ($pid == 0) {
+    close $write;
+    open(STDIN, "<&", $read) or die "stdin failed";
+    close $read;
+    exec { $ARGV[0] } @ARGV or die "exec failed";
+  }
+  close $read;
+  close STDOUT;
+  close STDERR;
+  my $eof = 0;
+  for (1..600) {
+    my $in = "";
+    vec($in, fileno(STDIN), 1) = 1;
+    my $ready = select($in, undef, undef, 1);
+    next if $ready == 0 || ($ready < 0 && $!{EINTR});
+    last if $ready < 0;
+    my $size = sysread(STDIN, my $byte, 1);
+    next if !defined($size) && ($!{EINTR} || $!{EAGAIN});
+    $eof = 1 if defined($size) && $size == 0;
+    last;
+  }
+  close $write;
+  for (1..250) {
+    my $done = waitpid($pid, WNOHANG);
+    exit($eof && $? == 0 ? 0 : 3) if $done == $pid;
+    last if $done < 0 && !$!{EINTR};
+    select(undef, undef, undef, 0.02);
+  }
+  exit 4;
+`;
+
+const unreapedStops = new WeakMap();
+
+async function startUnreaped(child, lockPath) {
+  let exit;
+  let streamError = false;
+  let stopping;
+  const closed = new Promise((resolveClosed) => {
+    child.once("exit", (code, signal) => { exit = { code, signal }; });
+    child.once("close", (code, signal) => resolveClosed({ code, signal }));
+  });
+  async function stop() {
+    if (child.pid === undefined) return; // spawn failed before creating a wrapper
+    child.stdin.end();
+    const result = await Promise.race([closed, delay(10_000, null, { ref: false })]);
+    if (!result) {
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      throw new Error("unreaped fixture shutdown unconfirmed");
+    }
+    if (guardedProbeOnce(lockPath).status !== "free") throw new Error("fixture lock release unconfirmed");
+    if (streamError || exit?.code !== 0 || exit.signal !== null || result.code !== 0 || result.signal !== null) {
+      throw new Error(`unreaped fixture did not exit cleanly (code ${result.code}, signal ${result.signal})`);
+    }
+  }
+  unreapedStops.set(child, () => (stopping ??= stop()));
+  try {
+    const ready = new Promise((resolveReady, reject) => {
+      child.once("error", () => reject(new Error("unreaped fixture failed to start")));
+      const failed = () => {
+        streamError = true;
+        reject(new Error("unreaped fixture stream failed"));
+      };
+      child.stdin.on("error", failed);
+      child.stdout.on("error", failed);
+      child.stderr.on("error", failed);
+      child.stderr.resume();
+      const onEnd = () => reject(new Error("owner ended before readiness"));
+      child.stdout.once("end", onEnd);
+      let text = "";
+      const read = (chunk) => {
+        text += chunk;
+        if (text !== "ready\n" && "ready\n".startsWith(text)) return;
+        child.stdout.off("data", read);
+        child.stdout.off("end", onEnd);
+        child.stdout.resume();
+        if (text === "ready\n") resolveReady(true);
+        else reject(new Error("unexpected fixture readiness record"));
+      };
+      child.stdout.on("data", read);
+    });
+    if (!await Promise.race([ready, delay(15_000, false, { ref: false })])) {
+      throw new Error("unreaped fixture readiness timed out");
+    }
+  } catch (error) {
+    try {
+      await stopChild(child);
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], "unreaped fixture setup and shutdown failed", { cause: cleanup });
+    }
+    throw error;
+  }
+}
 
 export async function fixture(lastEvent = "task_complete", settings = {}) {
   const codexHome =
@@ -48,8 +152,7 @@ export async function fixture(lastEvent = "task_complete", settings = {}) {
   // Locks are fixture inputs, not Codex positional operands. Keep argv valid
   // even when the fixture opens several locks or a non-ASCII home path.
   const ownerArgs = settings.ownerArgs ?? [];
-  // `settings.unreapedParent` runs the owner under a parent that never waits,
-  // so the owner becomes a zombie after it exits.
+  // The wrapper waits only after the test requests teardown.
   const [command, args] = settings.unreapedParent
     ? ["/usr/bin/perl", ["-e", UNREAPED_PARENT, OWNER_FIXTURE, ...ownerArgs]]
     : [OWNER_FIXTURE, ownerArgs];
@@ -60,12 +163,14 @@ export async function fixture(lastEvent = "task_complete", settings = {}) {
         lockPath, ...(settings.additionalLockPaths ?? []),
       ]),
       ...(settings.ownerEnv ?? {}),
+      CODEX_FIXTURE_EOF_RELEASE: settings.unreapedParent ? "1" : "0",
     },
     ...(settings.cwd ? { cwd: settings.cwd } : {}),
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdout.setEncoding("utf8");
-  await new Promise((resolveReady, reject) => {
+  if (settings.unreapedParent) await startUnreaped(child, lockPath);
+  else await new Promise((resolveReady, reject) => {
     child.stdout.once("data", (chunk) => {
       if (chunk.includes("ready")) resolveReady();
       else reject(new Error(`unexpected owner output: ${chunk}`));
@@ -84,6 +189,7 @@ export async function fixture(lastEvent = "task_complete", settings = {}) {
 
 let ownerCommandId = 0;
 export async function commandOwner(child, command) {
+  if (unreapedStops.has(child)) throw new Error("unreaped fixture accepts EOF only");
   ownerCommandId += 1;
   const id = ownerCommandId;
   const acknowledged = new Promise((resolveAcknowledged, reject) => {
@@ -110,6 +216,7 @@ export async function otherLockPath(root, label = "other") {
 }
 
 export async function stopChild(child) {
+  if (unreapedStops.has(child)) return await unreapedStops.get(child)();
   if (child.exitCode === null && child.signalCode === null) {
     child.kill("SIGTERM");
     await once(child, "exit");
