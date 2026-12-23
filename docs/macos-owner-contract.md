@@ -55,6 +55,8 @@ What this source reading **does not** exclude:
   short shared window. Whether Codex's spawn paths use `posix_spawn` or
   fork-then-exec was not audited.
 - Descriptor passing (`SCM_RIGHTS`, Mach fileports) to another process.
+  Synthetic actors demonstrate the OS mechanisms. Whether Codex uses
+  either mechanism for writer locks remains unverified.
 - Packaging, wrappers, or a different build of Codex than the pinned source.
 
 These are listed because a targeted search found no such path, and a targeted
@@ -125,6 +127,11 @@ All rows are measured with synthetic same-user fixtures unless marked.
 | Shared description via fork without exec | Both processes carry the bit; one lock | This record, section 5 |
 | Shared description via exec of an inheritable FD | Both carry the bit; lock survives the original's close | This record, section 5 |
 | Description passed with `SCM_RIGHTS` to a sibling process (not the locker's descendant) | Receiver never called `flock`, carries the bit, and becomes the sole holder | This record, section 5 |
+| Fileport queued in a Mach message | The probe remains held with no visible opener or fileport in either actor's port space | [Visibility lab](../experimental/127-macos-visibility/README.md) |
+| Only a fileport remains in a task's port space | `lsof` reports `fp.` and `FWASLOCKED` without a numeric descriptor | Visibility lab |
+| A receiver converts that fileport to an FD | The receiver holds the locked description and carries the bit without having called `flock` | Visibility lab |
+| A second sharer is hidden by the omission model | The visible sharer really shares the locked description. Closing its reference leaves the lock held | Visibility lab, modelled omission |
+| Restricted observer with a known holder | Two tested profiles yielded exit 1, empty stdout and empty stderr, also seen with no openers | Visibility lab, synthetic sandbox profiles |
 
 Consequence: the bit can exclude a descriptor that never held a lock. It can
 never identify the current holder, and terminating one process that shares a
@@ -190,19 +197,27 @@ decision table and the same `unknown`/`reject`/`not_excluded` vocabulary; the
 uses only processes the fixture starts, bounded waits, stdin-EOF children with
 their own lifetime, zero signals, and asserts zero SIGTERM for refused cases.
 
+The [visibility lab](../experimental/127-macos-visibility/README.md#results)
+records the local toolchain, source digests, failed runs and corrected harness.
+The [separate hosted run](https://github.com/abruption/codex-unlock/actions/runs/39113638918)
+passed on macOS 15 ARM and Intel at `f038d2b`. It predates the dedicated
+inheritance measurement. Sandbox omissions can differ across kernels. These results
+do not approve option (b) or settle the residual risk described in section 3.
+
 | Area | Item | Status | Narrow fixture or test plan | Needed before |
 | --- | --- | --- | --- | --- |
 | Inherited FD | fork without exec, both alive | Measured (section 5) | — | — |
 | Inherited FD | exec of inheritable FD; `O_CLOEXEC` across exec | Measured with Python's launcher (section 5); [Rust fixture](../experimental/127-macos-prerequisites/rust-launcher/README.md) tracks Rust 1.90/1.95 through a dedicated CI matrix | Check the workflow/PR evidence for the exact revision; fixture execution does not audit all actual Codex launch paths | (b) |
 | Inherited FD | `SCM_RIGHTS` passing to a sibling process | Measured (section 5) | — | — |
-| Inherited FD | Mach fileport passing | Not covered | C fixture: `fileport_makeport` → `fileport_makefd` in a separately started same-user actor; record bit and probe | (b) |
-| Inherited FD | Shared description with a visible Codex-looking sharer and a second sharer hidden | Not covered | Combine `scm_rights` with the M2 modelled omission; product must not report `safeToUnlock: true` with only one sharer killed. Expected today: possible wrong target (document, do not "fix" in the test) | (b) |
+| Inherited FD | Mach fileport passing | Measured in the visibility lab, including a message in flight. Product parser unverified | Verify that `fp.` and a held probe without a visible numeric FD yield `unknown` before (b) | (b) |
+| Inherited FD | Shared description with a second sharer hidden | OS behavior measured with modelled omission after `SCM_RIGHTS` or fork. Product path unverified | Check whether the current product can select a wrong target or report `safeToUnlock: true` despite a hidden reference. Before (b), require refusal. The observed incomplete release is distinct from a former nonholding opener | (b) |
 | Inherited FD | Real Codex inheritance / fork paths | Not covered (source-only) | Out of scope without a real Codex binary; requires a separately approved, isolated, synthetic-home run | Holder-positive mode |
 | Process identity | Holder execs in place (same PID, new image) while keeping the FD | [Synthetic OS observation](../experimental/127-macos-prerequisites/exec-identity/README.md) measured on macOS 27 arm64: PID/start unchanged, path/argv changed, lock retained | Production revalidation/refusal still unverified; the fixture measures OS fields and does not call the product's signal path | (b) |
 | Process identity | PID reuse, start-time resolution of `ps lstart` | Covered by deterministic revalidation tests ([safety-race-matrix.md](safety-race-matrix.md)); real PID reuse not forced | Unit test with an injected process table where PID and second-resolution start time match but PPID/arguments differ | — |
 | Process identity | Credential change of a holder after locking (setuid helper) | Not covered. The existing `--privileged-fixtures` CI job (`scripts/research-lock-attribution.py`) measures a hidden holder that runs under a different UID from the start (#100); it does not change a holder's credentials after it locks | A post-lock credential-change fixture needs a privileged helper; it could be added to that existing job | (c) decision input |
-| Permission | Same-user process whose libproc FD info is denied (sandboxed or hardened target) | Not covered | Holder launched under `sandbox-exec` with a deny-default profile; record lsof status, stderr, and whether the record is omitted cleanly | (b) |
-| Permission | codex-unlock itself running sandboxed (e.g. inside a Codex shell tool) | Not covered | Run the fixtures' observer under `sandbox-exec`; any reduced visibility must surface as `unknown`, not as a clean scan | (b) |
+| Permission | Same-user sandboxed target | Fully visible under the two tested profiles | Hardened runtime, App Sandbox and other access denials remain unverified | (b) |
+| Permission | Denied same-user libproc access | Not reproduced in those target profiles | Require that denied or incomplete evidence remains unknown | (b) |
+| Permission | Restricted observer | Five synthetic profiles, two with empty output despite the holder. Product refusal and selective omissions unverified | Held probes and a canary detected broad omission in the lab. Check that reduced visibility surfaces as `unknown` in product diagnostics | (b) |
 | Permission | `lsof +fg` field drift (Homebrew lsof, future versions) | Only lsof 4.91 at `/usr/sbin/lsof` measured | Golden-output parser tests from multiple lsof versions; unknown fields → `unknown` (the #139 parser does this) | (b) |
 | Filesystem | APFS | Measured | — | — |
 | Filesystem | HFS+, ExFAT, MS-DOS local volumes | Not covered | `hdiutil create -fs <fs>` image in the scratch root, attached with `-nobrowse -mountpoint` under the scratch; needs approval because it changes the mount table | (b) |
@@ -277,5 +292,6 @@ Interpretation, within that scope:
 - The `exec_cloexec` result shows the OS mechanism the Rust std `O_CLOEXEC`
   argument depends on, for Python's launcher. It does not show that Codex
   never inherits or passes its lock FD.
-- Not done here: other filesystems, other macOS versions, fileports, sandboxed
-  observers, and any real Codex binary.
+- The inheritance experiment covers its own platform and revision.
+  Fileports and restricted observers have separate evidence in section 4.
+  Other filesystems, other kernel versions and actual Codex behavior remain unverified.

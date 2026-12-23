@@ -32,6 +32,7 @@ jobs:
           python3 -V
           if test -x /usr/bin/sandbox-exec; then echo 'sandbox-exec present'; else echo 'sandbox-exec absent'; fi
       - name: Deterministic evaluator and actor tests
+        id: contract_tests
         env:
           RESEARCH_TMP_ROOT: ${{ runner.temp }}
         run: |
@@ -67,3 +68,8 @@ jobs:
           fi
           shasum -a 256 "$raw" | cut -d ' ' -f 1
           python3 -I -B experimental/127-macos-visibility/visibility.py --summarize "$raw"
+      # Keep actor output, PIDs, local paths and diagnostic text private.
+      # A failure here cannot skip or override the existing visibility gate.
+      - name: Measure fork, exec and descriptor passing with real flock fixtures
+        if: ${{ !cancelled() && steps.contract_tests.outcome == 'success' }}
+        run: python3 -I -B experimental/127-macos-contract/ci_inherit.py

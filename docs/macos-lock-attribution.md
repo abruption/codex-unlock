@@ -70,8 +70,16 @@ No private account, path, or production PID is needed to interpret the results.
 | Former holder alone, lock now free | Measured, same-user APFS | `FWASLOCKED` remains set despite successful free probe |
 | Foreign-UID holder omitted from opener discovery | Measured, separate macOS CI fixture | Held probe plus unique visible nonholder and clean lsof output; not measured with `FWASLOCKED` in the additional same-user experiment |
 | PID replacement, FD reuse, or changing file identity | Not measured by that API experiment | Existing revalidation narrows observation windows; it is not atomic holder-to-signal binding |
-| Denied libproc access or non-dumpable target | Source-supported visibility concern; not a new permission experiment | A missing record must not count as a negative ownership proof; older foreign-UID CI evidence remains independently scoped |
+| Denied libproc access or non-dumpable target | Unmeasured. The two synthetic sandboxed targets remained visible | Missing records cannot prove non-ownership. Foreign-UID CI evidence has a separate scope |
 | SMB/NFS, other filesystems, other macOS kernels | Untested | Do not extrapolate APFS or the tested kernel's flags |
+
+The later [visibility lab](https://github.com/abruption/codex-unlock/blob/29035132ececc4b5ff83c4e78b6bc0c6bdead3f3/experimental/127-macos-visibility/README.md#results)
+used synthetic same-user actors on macOS 27.0.1 arm64 and APFS. A queued
+Mach fileport kept the lock held even when no opener was visible. In two
+restricted-observer profiles, empty output looked like a scan with no
+openers. In a separate model that hid one of two real sharers, closing the
+visible reference left the lock held. None of these observations establishes
+that a real Codex process follows those paths.
 
 `lsof -F l` was blank for the tested holder and nonholder. `lsof +fg` exposed
 the same historical bit through its `G` field. `proc_listpidspath` and fuser
