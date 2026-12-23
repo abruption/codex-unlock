@@ -57,6 +57,7 @@ Safety:
   sends SIGKILL. It refuses unless the lock has one stable Codex owner, that
   owner holds no other thread locks, and the stable transcript ends in
   task_complete. Shared app-server, mcp-server and Remote Control owners are refused.
+  A standalone --no-daemon flag is compatible with a local owner.
 `;
 
 type RequestedCommand = CommandName | "check-install";

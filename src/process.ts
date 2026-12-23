@@ -291,8 +291,12 @@ const SHARED_SERVICE_PATTERN = /\b(?:app-server|remote-control|daemon|exec-serve
 const FLATTENED_REMOTE_OPTION_PATTERN = /(?:^|\s)--(?:remote|remote-auth-token-env)(?=\s|=|$)/i;
 
 function flattenedSharedService(argumentsText: string): boolean {
-  return SHARED_SERVICE_PATTERN.test(argumentsText) ||
-    FLATTENED_REMOTE_OPTION_PATTERN.test(argumentsText);
+  // Exclude only this exact, standalone flag from the service-word scan.
+  // Keep the original evidence for comparison and remote option detection.
+  const serviceText = argumentsText.replace(/(?<!\S)--no-daemon(?!\S)/g, " ");
+  return SHARED_SERVICE_PATTERN.test(serviceText) ||
+    FLATTENED_REMOTE_OPTION_PATTERN.test(argumentsText) ||
+    /(?:^|\s)agents(?=\s|$)/.test(argumentsText);
 }
 
 export type CommandLineObservation =
