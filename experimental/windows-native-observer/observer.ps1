@@ -102,7 +102,7 @@ $Expect = @{
         'binary.sha256'   = @{ matches = $true }
         'home.isolated'   = @{ isolated = $true }
         'binary.version'  = @{ matches = $true; exitCode = 0 }
-        'host.defender'   = @{ amServiceEnabled = $true; realTimeProtectionEnabled = $true }
+        'host.defender'   = @{ amServiceEnabled = $true; realTimeProtectionEnabled = $true; antivirusEnabled = $true }
         'manifest'        = $null
     }
     'observe'      = @{
@@ -338,6 +338,33 @@ function Get-Dotted($o, [string]$path) {
     $cur
 }
 
+function Test-SessionId($value) {
+    (($value -is [int] -or $value -is [long]) -and $value -ge 0 -and $value -le [int]::MaxValue)
+}
+
+function Get-DefenderEvidence($status) {
+    # PowerShell casts nonempty strings (including "false") to true.
+    $flags = @{}
+    $unknown = [pscustomobject]@{ ok = $true; state = 'unknown'; reason = 'defender_status_unavailable' }
+    if ($null -eq $status -or $status -is [array]) { return $unknown }
+    foreach ($name in 'AMServiceEnabled', 'RealTimeProtectionEnabled', 'AntivirusEnabled') {
+        # Inspect the property directly so a single-element array cannot
+        # be unwrapped by PowerShell's output pipeline into a boolean.
+        $property = $status.PSObject.Properties[$name]
+        if ($null -eq $property) { return $unknown }
+        $value = $property.Value
+        if ($value -isnot [bool]) { return $unknown }
+        $flags[$name] = $value
+    }
+    [pscustomobject]@{
+        ok = $true
+        amServiceEnabled = $flags.AMServiceEnabled
+        realTimeProtectionEnabled = $flags.RealTimeProtectionEnabled
+        antivirusEnabled = $flags.AntivirusEnabled
+        amProductVersion = (Get-Dotted $status 'AMProductVersion')
+    }
+}
+
 function Test-Denied($o) {
     if ($o -is [System.Management.Automation.PSCustomObject]) {
         foreach ($p in $o.PSObject.Properties) {
@@ -494,6 +521,9 @@ try {
     $SelfTok = [WinObserver]::SelfToken() | ConvertFrom-Json
     if ($SelfTok.ok -ne $true -or $SelfTok.tokenOpened -ne $true -or -not $SelfTok.integritySid -or -not $SelfTok.userSid) {
         Refuse 'own token integrity could not be measured'
+    }
+    if (-not (Test-SessionId $SelfTok.sessionId)) {
+        Stop-Unknown 'own token session could not be measured'
     }
     $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
     if ("$UserSid" -ne $SelfTok.userSid) { Stop-Unknown 'the measured token user SID differs from the current identity' }
@@ -756,8 +786,7 @@ try {
         $def = $null
         try {
             $s = Get-MpComputerStatus
-            $def = [pscustomobject]@{ ok = $true; amServiceEnabled = [bool]$s.AMServiceEnabled; realTimeProtectionEnabled = [bool]$s.RealTimeProtectionEnabled
-                antivirusEnabled = [bool]$s.AntivirusEnabled; amProductVersion = $s.AMProductVersion }
+            $def = Get-DefenderEvidence $s
         } catch { $def = [pscustomobject]@{ ok = $false; exception = $_.Exception.Message } }
         if ((Record 'host.defender' $def) -ne 'match' -and -not $Abort) { $Abort = 'Defender is not observed enabled; it is not changed here' }
 

@@ -558,6 +558,19 @@ Every self/target token requires measured `elevationType` enum 1, 2 or 3. Missin
 queries and null values are unknown; Full/Limited status is never inferred from
 a Medium/High label.
 
+Each observer file must have one valid token session ID across its record
+stamps. Session zero is valid. The measured self token must agree with the
+stamp and with its paired preflight. The target has its own independently
+stable session from the first identity through `process.identity_after`.
+W6 includes both the per-sample and final identity checks. The Medium and High runs can use
+different sessions. Session numbers are checked within
+each run and omitted from the comparison values. Fixture metadata remains
+unbound even when these checks pass.
+
+W7 requires the existing Defender service, real-time protection and antivirus
+flags all to be true. A measured false is a mismatch. Absent, inaccessible or
+non-boolean evidence stays unknown. The observer never changes host policy.
+
 Every record's advisory `expect` must exactly equal the canonical key/value
 union for that mode and step, even for derived or recorded rows. This includes
 all raw hypotheses of a shared step plus the closed legacy derived expectation
@@ -666,7 +679,7 @@ keeps this copy identical to the source.
 | PF-binary-version | preflight | `binary.version` | no | derived: `binaryVersion` | W7 |
 | PF-home-after-version | preflight | `home.after_version` | no | recorded only (typed schema) | W7 |
 | PF-execution-policy | preflight | `host.execution_policy` | no | recorded only (typed schema) | W6, W7 |
-| PF-defender | preflight | `host.defender` | no | `amServiceEnabled=true`, `realTimeProtectionEnabled=true` | W7 |
+| PF-defender | preflight | `host.defender` | no | `amServiceEnabled=true`, `realTimeProtectionEnabled=true`, `antivirusEnabled=true` | W7 |
 | PF-volume | preflight | `host.volume` | no | recorded only (typed schema) | W7 |
 | PF-os | preflight | `host.os` | no | recorded only (typed schema) | W6, W7 |
 | PF-manifest | preflight | `manifest` | no | derived: `manifestBaseline` | W7 |
@@ -676,7 +689,7 @@ keeps this copy identical to the source.
 | OB-run | observe | `run` | no | derived: `runControl` | W6, W7 |
 | OB-process | observe | `process.identity` | no | derived: `imageLive` | W3, W6, W7 |
 | OB-process-token | observe | `process.identity` | no | derived: `codexToken` | W6 |
-| OB-process-sample | observe | `process.sample` | yes | derived: `sampleProcess` | W3, W7 |
+| OB-process-sample | observe | `process.sample` | yes | derived: `sampleProcess` | W3, W6, W7 |
 | OB-lockdir | observe | `lockdir.identity` | yes | `directory=true`, `reparse=false` | W7 |
 | OB-guard | observe | `coordination.identity` | yes | `directory=false`, `reparse=false`, `links=1`, `deletePending=false` | W7 |
 | OB-thread-count | observe | `thread.count` | yes | `count=1` | W7 |
@@ -691,7 +704,7 @@ keeps this copy identical to the source.
 | OB-thread-stable | observe | `thread.identity_after` | yes | derived: `threadStable` | W7 |
 | OB-openers | observe | `openers.rm` | yes | derived: `openersRm` | W4, W6, W7 |
 | OB-coordination-range | observe | `coordination.range` | no | not measurable (always unknown) | W7 |
-| OB-process-after | observe | `process.identity_after` | no | derived: `processAfterLive` | W3, W7 |
+| OB-process-after | observe | `process.identity_after` | no | derived: `processAfterLive` | W3, W6, W7 |
 <!-- expectations:end -->
 
 The range rows tell the two fixture models apart. Rust std locks offset 0 with

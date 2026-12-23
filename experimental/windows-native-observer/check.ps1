@@ -379,7 +379,7 @@ if ($null -ne $observerAst) {
     try {
         foreach ($name in 'Get-PathRelation', 'Test-LocalPathSpelling', 'Test-InsideDisposableDir', 'Test-PathGateSafe',
             'Test-CandidateTempSafe', 'Invoke-GuardedCreate', 'Invoke-GuardedSample', 'New-StreamChannel',
-            'Read-BothStreams', 'Read-BoundedStream', 'Get-OpenerRole', 'Get-Dotted', 'Test-Denied', 'Test-Expect', 'Get-ExecutionPolicyFailure',
+            'Read-BothStreams', 'Read-BoundedStream', 'Get-OpenerRole', 'Get-Dotted', 'Test-SessionId', 'Get-DefenderEvidence', 'Test-Denied', 'Test-Expect', 'Get-ExecutionPolicyFailure',
             'Test-SameDigests') {
             $fn = $observerAst.Find({
                     param($node)
@@ -555,6 +555,49 @@ if ($helpersLoaded) {
             if (-not (Get-ExecutionPolicyFailure $invalidPolicy)) { throw 'failed or incomplete policy must stop dormant preflight' }
         }
         $probe = [pscustomobject]@{ ok = $true; state = 'probed'; ranges = [pscustomobject]@{ rust = [pscustomobject]@{ win32 = 33 } } }
+        $enabled = @{ amServiceEnabled = $true; realTimeProtectionEnabled = $true; antivirusEnabled = $true }
+        if (-not (Test-SessionId 0) -or -not (Test-SessionId ([int]::MaxValue))) { throw 'valid session rejected' }
+        foreach ($invalid in $null, '1', $true, 0.5, -1, 2147483648L) {
+            if (Test-SessionId $invalid) { throw 'unusable session ID accepted' }
+        }
+        $single = @([pscustomobject]$enabled)
+        if ((Test-Expect (Get-DefenderEvidence $null) $enabled) -ne 'unknown' -or
+            (Test-Expect (Get-DefenderEvidence $single) $enabled) -ne 'unknown' -or
+            (Test-Expect (Get-DefenderEvidence ($single + $single)) $enabled) -ne 'unknown') {
+            throw 'missing or array Defender status must remain unknown'
+        }
+        $changing = [pscustomobject]@{ Reads = 0; AMServiceEnabled = $true; RealTimeProtectionEnabled = $true }
+        $changing | Add-Member -MemberType ScriptProperty -Name AntivirusEnabled -Value {
+            $this.Reads = $this.Reads + 1
+            $this.Reads -eq 1
+        }
+        if ((Test-Expect (Get-DefenderEvidence $changing) $enabled) -ne 'match' -or $changing.Reads -ne 1) {
+            throw 'Defender flags must be recorded from the single validated read'
+        }
+        if ((Test-Expect (Get-DefenderEvidence ([pscustomobject]$enabled)) $enabled) -ne 'match') {
+            throw 'all three measured Defender booleans must match'
+        }
+        foreach ($key in $enabled.Keys) {
+            $flags = $enabled.Clone()
+            $flags[$key] = $false
+            if ((Test-Expect (Get-DefenderEvidence ([pscustomobject]$flags)) $enabled) -ne 'mismatch') {
+                throw 'a measured false Defender flag must mismatch'
+            }
+            foreach ($unusable in $null, 'false', 1) {
+                $flags[$key] = $unusable
+                if ((Test-Expect (Get-DefenderEvidence ([pscustomobject]$flags)) $enabled) -ne 'unknown') {
+                    throw 'missing or untyped Defender flag must remain unknown'
+                }
+            }
+            $flags[$key] = @($true)
+            if ((Test-Expect (Get-DefenderEvidence ([pscustomobject]$flags)) $enabled) -ne 'unknown') {
+                throw 'a single-element Defender array must not become a boolean'
+            }
+            $flags.Remove($key)
+            if ((Test-Expect (Get-DefenderEvidence ([pscustomobject]$flags)) $enabled) -ne 'unknown') {
+                throw 'an absent Defender flag must remain unknown'
+            }
+        }
         if ((Test-Expect $probe @{ state = 'probed'; 'ranges.rust.win32' = 33 }) -ne 'match') { throw 'dotted hypothesis must match' }
         if ((Test-Expect $probe @{ 'ranges.fsext.win32' = 33 }) -ne 'mismatch') { throw 'missing dotted field must not match' }
         if ((Test-Expect $null @{ ok = $true }) -ne 'incomplete') { throw 'missing observation must be incomplete' }
