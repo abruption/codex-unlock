@@ -13,6 +13,7 @@ sources, not recovery permissions.
 | E1 | Do the native coordination and whole-file thread locks behave as the pinned Codex source implies, and how should errors be classified? | Each step compared with its stated hypothesis (`match` or `mismatch`). Every setup step is recorded as evidence |
 | E3 | What does Restart Manager report for holder, non-holder opener, self, and post-exit states? | Opener candidates only |
 | Identity | Do one process handle, a wait on that handle, the creation time, and the token SID distinguish live, changed, and exited processes? | Bounded contract check with no PID-reuse spawning |
+| W5 | Can a dedicated synthetic owner exit on stdin EOF and leave the original thread file reacquirable? | Two guarded observations with a 200 ms settle interval and a fixed, separate completed transcript |
 
 ## Source pins
 
@@ -173,12 +174,43 @@ The steps are `none`, `holder`, `holder+opener`, `holder+opener+self`,
 `after_holder_exit` observations; the earlier steps record Restart Manager
 results with explicitly recorded setup conditions.
 
-- Each entry is labelled by PID and start time as `writer`, `opener`,
-  `prober` (self), `orchestrator`, or `other`.
+- The orchestrator validates each ready message against the PID and creation
+  FILETIME of the process handle it retained at launch. Restart Manager roles
+  require both integer fields to match, including for the orchestrator.
+  Missing, stale or ambiguous identities are `unknown`. Repeated PIDs remain
+  in the list. A valid unrelated opener is `other`. The roles describe
+  fixture processes and provide no positive holder attribution.
 - A complete empty list is a normal observation (`count: 0`). A missing
   response is `incomplete`.
 - Results are tagged `opener_candidates_only`. Neither a single entry nor
   `held` plus a single entry is promoted to holder evidence.
+
+## Synthetic EOF verification
+
+The separate `W5/synthetic_stdin_eof` case uses a new fixture directory and
+its own child. The controller checks the held state against the file identity
+reported by that child. It closes stdin and waits on the same process
+instance. It sends no exit line to this child, including during cleanup.
+An unconfirmed exit stays incomplete. Rechecking the retained process handle
+confirms instance continuity within the harness. Neither that check nor a
+zero exit code independently proves the cause of an exit.
+
+Each sample checks a plain directory, existing coordinator and thread file.
+Before any recheck, the prober compares the directory and coordinator
+identities to the original sample. It takes the coordinator nonblocking,
+checks the original thread identity before probing the full Rust range, releases a
+successful probe and then releases the coordinator. Outside the guard it
+reads only the fixed scratch transcript through a read-only no-follow handle.
+The file identity, length and SHA-256 must match at all three sample points.
+The fixed 56-byte JSONL ends in `task_complete`. The private comparison
+uses the full identities and digest. The result row records the EOF attempt,
+instance check, exit code, number of post-EOF responses received and verdict.
+
+A pass tests this fixture only. It cannot establish continuous freedom
+between samples, exclude every replacement or other opener, or attribute a
+real Codex lock. This fixture has no real release adapter or system-wide
+action counter. The CI gate compiles declarations and runs pure comparison
+tests only. Real-host verification and W7 remain open.
 
 ## Identity cases
 
