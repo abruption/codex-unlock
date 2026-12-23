@@ -193,6 +193,8 @@ test("flattened evidence conservatively refuses shared-service markers and remot
     "codex remote-control",
     "codex daemon",
     "codex exec-server",
+    "codex mcp-server",
+    "codex exec explain mcp-server usage",
     "codex --remote unix:///example",
     "codex --remote=unix:///example",
     "codex --remote",
@@ -303,6 +305,9 @@ test("verified argv distinguishes shared words in prompts and known option value
     ["codex", "--cd", "/work/exec-server", "fix the exec-server"],
     ["codex", "--config=label='exec-server'", "exec", "fix bugs"],
     ["codex", "exec", "document --remote usage"],
+    ["codex", "exec", "explain mcp-server usage"],
+    ["codex", "exec", "mcp-server"],
+    ["codex", "--model", "mcp-server", "fix bugs"],
     ["codex", "exec", "document --remote-auth-token-env=EXAMPLE_TOKEN_NAME usage"],
   ]) {
     assert.deepEqual(argvEvidence(argv), {
@@ -312,7 +317,7 @@ test("verified argv distinguishes shared words in prompts and known option value
 });
 
 test("verified argv still refuses service modes and remote connections after global options", () => {
-  for (const mode of ["app-server", "remote-control", "daemon", "exec-server"]) {
+  for (const mode of ["app-server", "remote-control", "daemon", "exec-server", "mcp-server"]) {
     for (const prefix of [[], ["-c", "model='example'", "--strict-config"], ["-C/work/app-server"]]) {
       const argv = ["codex", ...prefix, mode];
       assert.equal(argvEvidence(argv).isSharedService, true, JSON.stringify(argv));
@@ -321,12 +326,34 @@ test("verified argv still refuses service modes and remote connections after glo
   for (const argv of [
     ["/tools/codex-daemon", "exec"],
     ["/tools/codex-app-server"],
+    ["/tools/codex-mcp-server"],
+    ["codex", "--no-daemon", "mcp-server"],
+    ["codex", "--", "mcp-server"],
     ["codex", "--remote", "unix:///work/endpoint"],
     ["codex", "--remote=wss://example.invalid"],
     ["codex", "resume", "--remote-auth-token-env", "EXAMPLE_TOKEN_NAME"],
     ["codex", "--remote-auth-token-env=EXAMPLE_TOKEN_NAME"],
     ["codex", "--", "app-server"],
   ]) assert.equal(argvEvidence(argv).isSharedService, true, JSON.stringify(argv));
+});
+
+test("recognized unsupported root commands remain distinct from prompt operands", () => {
+  for (const mode of ["execpolicy", "cloud-tasks", "responses-api-proxy", "tcp-tunnel", "stdio-to-uds"]) {
+    for (const prefix of [[], ["--model", "example"], ["--"]]) {
+      const result = argvEvidence(["codex", ...prefix, mode]);
+      assert.equal(result.arguments, null);
+      assert.match(result.error, /^arguments_unverified:unsupported execution mode$/);
+    }
+    assert.equal(argvEvidence(["codex", "exec", mode]).error, undefined);
+  }
+  assert.deepEqual(argvEvidence(["codex", "hello"]), {
+    arguments: "codex hello", isSharedService: false,
+  });
+  const uppercase = argvEvidence(["codex", "MCP-SERVER"]);
+  assert.equal(uppercase.arguments, null);
+  assert.equal(uppercase.isSharedService, true);
+  assert.match(uppercase.error, /unverified service-like execution mode/);
+  assert.equal(argvEvidence(["codex", "--unknown", "mcp-server"]).isSharedService, true);
 });
 
 test("unsupported or incomplete argv cannot authorize an owner", () => {

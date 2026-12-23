@@ -50,7 +50,7 @@ Lock-file existence is not treated as ownership. The tool independently:
    size/mtime across a stability window;
 4. requires exactly one same-user Codex owner holding exactly one thread lock;
 5. requires the rollout's last record to be `event_msg/task_complete`;
-6. refuses shared `app-server`, Remote Control, and daemon owners;
+6. refuses shared `app-server`, `mcp-server`, Remote Control, and daemon owners;
 7. repeats the complete safety inspection immediately before signaling,
    including process identity, every open native thread lock across Codex
    homes, lock inode/ownership, and the terminal transcript record;

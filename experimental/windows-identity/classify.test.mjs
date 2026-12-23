@@ -468,6 +468,7 @@ test('W3 shared owners are refused and nothing is promoted to standalone', () =>
     'codex.exe daemon start',
     'codex.exe remote-control',
     'codex.exe exec-server',
+    'codex.exe mcp-server',
     'codex.exe --remote ws://127.0.0.1:1',
     'codex.exe --remote=ws://127.0.0.1:1',
     'codex.exe --remote-auth-token-env X',

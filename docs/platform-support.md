@@ -90,7 +90,9 @@ Stable npm CLI process evidence is collected with the same rules on every suppor
   single-value options: `codex exec 'fix the daemon'` or
   `codex -C /work/app-server` is not a shared-service invocation. Actual
   `app-server`, `remote-control`, `daemon`, `exec-server`, and remote connection
-  options remain refused. The bounded grammar follows `codex-cli 0.159.2`
+  options remain refused. The historical
+  [`mcp-server` mode](https://github.com/openai/codex/blob/41e22fee981a63b3698df7ed36bad393cda24715/codex-rs/cli/src/main.rs#L156)
+  is also a shared service. The bounded grammar follows `codex-cli 0.159.2`
   help and CLI source for interactive, exec, resume, and fork modes, pinned to
   [upstream commit ff6aec96948b70d94983af2641a6b67c94faeff5](https://github.com/openai/codex/tree/ff6aec96948b70d94983af2641a6b67c94faeff5).
   `CODEX_GRAMMAR_BASELINE` in `src/process.ts` is internal maintenance metadata;
@@ -117,14 +119,17 @@ Stable npm CLI process evidence is collected with the same rules on every suppor
   is required to authorize an argument spelling. Unknown options,
   variadic image options, unsupported modes (including service-looking root
   tokens such as `daemon-worker`), and ambiguous operands make
-  identity incomplete. Exact service/subcommand-looking operands after `--`
+  identity incomplete. Linux treats `execpolicy`, `cloud-tasks`,
+  `responses-api-proxy`, `tcp-tunnel`, and `stdio-to-uds` as unsupported root
+  commands. An unreserved single word can still be an interactive prompt.
+  Exact service/subcommand-looking operands after `--`
   also remain conservatively refused; delimiter precedence has not been
   verified for every Codex version. Direct Node shebang execution is recognized only as
   `node /path/to/codex ...`, without arbitrary wrapper or interpreter flags.
   Non-ASCII or control bytes that `ps` renders differently from the kernel
   argv remain refused; the tool does not guess a lossy de-escaping rule.
 - macOS supplies a flattened `ps` argument string without verified argument
-  boundaries. `app-server`, `remote-control`, `daemon`, and `exec-server`
+  boundaries. `app-server`, `remote-control`, `daemon`, `exec-server`, and `mcp-server`
   words anywhere in that string remain a conservative refusal, including
   words inside prompts or paths. Standalone `--remote` and
   `--remote-auth-token-env` spellings also refuse, with whitespace-separated
