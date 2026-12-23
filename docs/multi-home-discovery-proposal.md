@@ -300,6 +300,8 @@ Before implementing or advertising the command:
    `npm run smoke:package`, plus the native-platform fixture matrix. Publish only
    after reviewing source, syscall evidence and package contents.
 
-This document performs no runtime qualification, ownership/ACL probing, live-home
-inspection, transcript reading, advisory-lock operation, or signaling. The native
-boundary, executable fixtures, aggregate schema and command remain unimplemented.
+The [Linux fixture experiment](../experimental/119-home-inventory/README.md)
+exercises a subset of the native boundary with directory FDs, explicit budgets
+and synthetic homes. It never selects a user home. Production traversal from
+the system root, full Linux and macOS qualification, worker cancellation,
+the public aggregate schema and CLI remain open.
