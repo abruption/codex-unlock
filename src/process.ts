@@ -592,17 +592,25 @@ function parseLsofUnsigned(value: string, radix: 10 | 16): bigint | null {
 export function parseLsofFiles(output: string): LsofFile[] {
   const files: LsofFile[] = [];
   let current: LsofFile | undefined;
+  // Field presence is independent of whether a numeric field parsed.
+  let previous = "";
   const flush = (): void => {
-    if (current?.name) files.push(current);
+    if (current) files.push(current);
     current = undefined;
+    previous = "";
   };
   const begin = (): LsofFile => {
     flush();
     current = { name: "", device: null, inode: null };
     return current;
   };
-  for (const token of output.split(/[\0\n]/)) {
+  for (const raw of output.split("\0")) {
+    // With -F0, a newline terminates a set even when some fields are absent.
+    if (raw.startsWith("\n")) flush();
+    const token = raw.startsWith("\n") ? raw.slice(1) : raw;
     if (token.length < 1) continue;
+    // An unexpected field or separator makes the entire result unusable.
+    if (token.includes("\n")) return [];
     const field = token[0];
     const value = token.slice(1);
     if (field === "p") {
@@ -610,29 +618,26 @@ export function parseLsofFiles(output: string): LsofFile[] {
     } else if (field === "f") {
       begin();
     } else if (field === "D") {
-      const file =
-        !current || current.name || current.device !== null || current.inode !== null
-          ? begin()
-          : current;
+      const file = !current || previous !== "f" ? begin() : current;
       file.device = parseLsofUnsigned(value, 16);
     } else if (field === "i") {
-      const file = !current || current.name || current.inode !== null ? begin() : current;
+      const file = !current || previous === "i" || previous === "n" ? begin() : current;
       file.inode = parseLsofUnsigned(value, 10);
     } else if (field === "n") {
-      const file = !current || current.name ? begin() : current;
+      const file = !current || previous === "n" ? begin() : current;
       file.name = value;
+    } else {
+      return [];
     }
+    previous = field;
   }
   flush();
   return files;
 }
 
-function isThreadLockName(path: string): boolean {
-  return (
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lock(?: \(deleted\))?$/i.test(basename(path)) &&
-    basename(dirname(path)) === "thread-writer-locks"
-  );
-}
+// lsof reports physical names. A lock directory can have any name when
+// thread-writer-locks is a symlink. Include annotated names such as (deleted).
+const THREAD_LOCK_NAME = /(?:^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lock(?:$| \()/i;
 
 export async function lockFilesOpenedByProcess(
   pid: number,
@@ -649,7 +654,14 @@ export async function lockFilesOpenedByProcess(
       error: result.stderr.trim() || `lsof exited with status ${result.status}`,
     };
   }
-  const candidates = parseLsofFiles(result.stdout).filter((file) => isThreadLockName(file.name));
+  // A per-PID response must contain exactly one matching process set.
+  if (!result.stdout.startsWith(`p${pid}\0`) || /[\0\n]p/.test(result.stdout)) {
+    return { paths: [], error: "unexpected process in descriptor list" };
+  }
+  if (!/\0\n?$/.test(result.stdout)) {
+    return { paths: [], error: "incomplete descriptor list" };
+  }
+  const candidates = parseLsofFiles(result.stdout);
   let intendedCanonical: string;
   let intendedDevice: bigint;
   let intendedInode: bigint;
@@ -657,6 +669,9 @@ export async function lockFilesOpenedByProcess(
     const intendedDirectory = await realpath(dirname(intendedLockPath));
     intendedCanonical = join(intendedDirectory, basename(intendedLockPath));
     const intended = await lstat(intendedLockPath, { bigint: true });
+    if (!intended.isFile() || intended.nlink !== 1n) {
+      return { paths: [], error: "intended lock is not a single-link regular file" };
+    }
     intendedDevice = intended.dev;
     intendedInode = intended.ino;
   } catch (error) {
@@ -664,35 +679,42 @@ export async function lockFilesOpenedByProcess(
   }
   const paths: string[] = [];
   for (const { name: path, device, inode } of candidates) {
-    if (path.endsWith(" (deleted)")) {
-      return { paths: [], error: `open lock path was deleted: ${path}` };
-    }
     // Match the intended lock by identity: in the C locale lsof escapes
     // non-ASCII name bytes (\xNN), so the rendered name may not be a real path.
-    if (device !== null && inode !== null && device === intendedDevice && inode === intendedInode) {
+    const intended = device === intendedDevice && inode === intendedInode;
+    if (!path) return { paths: [], error: "open file identity has no name" };
+    if (!intended && !THREAD_LOCK_NAME.test(path)) continue;
+    if (path.endsWith(" (deleted)")) return { paths: [], error: "open lock path was deleted" };
+    if (intended) {
       paths.push(intendedLockPath);
       continue;
     }
-    if (!isAbsolute(path)) {
-      return { paths: [], error: `lsof returned a relative lock path: ${path}` };
+    // An additional UUID-shaped lock outside a recognized directory could
+    // belong to another home. Refuse without resolving arbitrary paths.
+    if (!isAbsolute(path) || basename(dirname(path)) !== "thread-writer-locks" ||
+        !/\.lock$/i.test(path) || device === null || inode === null) {
+      return { paths: [], error: "unclassified additional thread lock" };
     }
     try {
       const value = await lstat(path, { bigint: true });
-      if (value.isSymbolicLink() || !value.isFile()) {
-        return { paths: [], error: `open lock path is a symlink or non-regular file: ${path}` };
+      if (!value.isFile() || value.dev !== device || value.ino !== inode) {
+        return { paths: [], error: "open lock identity could not be verified" };
       }
       const canonicalDirectory = await realpath(dirname(path));
       const canonicalPath = join(canonicalDirectory, basename(path));
       if (canonicalPath === intendedCanonical) {
         return {
           paths: [],
-          error: `open lock path names the intended lock but not its device/inode: ${path}`,
+          error: "conflicting open lock identities",
         };
       }
       paths.push(canonicalPath);
-    } catch (error) {
-      return { paths: [], error: `open lock path is unresolved: ${errorText(error)}` };
+    } catch {
+      return { paths: [], error: "open lock path is unresolved" };
     }
+  }
+  if (!paths.includes(intendedLockPath)) {
+    return { paths: [], error: "intended lock missing from descriptor list" };
   }
   return { paths: unique(paths).sort() };
 }

@@ -62,6 +62,9 @@ Lock-file existence is not treated as ownership. The tool independently:
 8. waits for process exit and actual lock release, then verifies that the
    transcript hash did not change.
 
+The target lock is matched by device and inode across directory aliases.
+An additional open UUID-named lock file in any directory blocks recovery.
+
 Before a safe candidate can reach final revalidation and signaling, `unlock`
 acquires a private same-user advisory operation lease keyed by the native lock
 directory's device/inode and the thread UUID. A concurrent `unlock` is refused;

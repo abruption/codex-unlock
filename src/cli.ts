@@ -50,6 +50,7 @@ Options:
   -v, --version            Show version
 
 Safety:
+  An additional open <uuid>.lock in any directory blocks recovery.
   list and inspect leave files unchanged and briefly take the native coordinator.
   lsof uses numeric addresses and ports. An incomplete lock lookup blocks unlock.
   unlock never deletes a lock file and never
