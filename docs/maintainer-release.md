@@ -4,7 +4,7 @@ The package is published at
 [`codex-unlock` on npm](https://www.npmjs.com/package/codex-unlock). Conventional
 Commits on `main` feed Release Please; merging its release pull request creates
 the version tag and GitHub release, which starts npm candidate preparation.
-After Windows qualification, the same workflow publishes with provenance
+After Windows qualification and local macOS review, the same workflow publishes with provenance
 through npm Trusted Publisher OIDC. The Release Please manifest
 records the latest released version.
 
@@ -20,6 +20,13 @@ records the latest released version.
 3. Merge that pull request to create the tag and GitHub release.
 4. Confirm `build-release` passed installation, type checking, lint, tests,
    the npm tarball contract check, and package smoke without OIDC permission.
+   Record passing [local macOS qualification](https://github.com/abruption/codex-unlock/blob/main/docs/macos-local-validation.md)
+   for the advertised macOS architectures at the release source SHA before approving
+   npm publication. A missing, failed or incomplete macOS row leaves that
+   release unqualified for publication. This is a maintainer review step
+   outside the publication workflow. Retain the candidate run ID and
+   SHA-256 with the qualification record. The local package smoke tests
+   bytes packed on the test machine.
    Confirm `windows-smoke` passed, then follow the
    [Windows npm qualification gate](#windows-npm-qualification-gate) to
    publish that candidate with OIDC and `--ignore-scripts --provenance --access public`.
@@ -27,7 +34,7 @@ records the latest released version.
    a clean global install passes `codex-unlock --version` and `--help`.
 
 The stable aggregate branch-protection checks are `supported-tests`, `lint`,
-`security-audit`, and `package-smoke`.
+`security-audit`, `git clone install`, and `package-smoke`.
 
 The npm 0.4.9 security hotfix requires Node `^22.23.4 || ^24.22.1`.
 Its release notes must call out that older Node patches are no longer supported:
@@ -35,11 +42,12 @@ updating the package does not upgrade the user's Node runtime. The explicitly
 selected patch version does not remove this compatibility change. The separate
 Windows standalone release remains 0.5.0.
 
-`supported-tests` covers the explicit x64/arm64 macOS and Linux matrix in
-[`platform-support.md`](platform-support.md). `package-smoke` requires exact
-artifact contents, an offline clean installation of the packed bytes through
-registry metadata, CLI/JSON smoke tests,
-and rejected package-root/internal imports on both operating systems.
+`supported-tests` covers the hosted x64/arm64 Linux matrix in
+[`platform-support.md`](platform-support.md). `package-smoke` requires the
+release tarball contract, Linux package smoke and clone installation, and
+the Windows candidate install checks. The Linux smoke checks exact artifact
+contents, a clean installation through offline registry metadata and the
+CLI/JSON and package import boundaries. macOS package smoke runs locally.
 It generates the runtime-only `npm-shrinkwrap.json` from `package-lock.json`,
 asserts that the native runtime dependency is an exact pin matching the
 lockfile, that the shrinkwrap is published without development entries, that a

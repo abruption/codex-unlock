@@ -23,6 +23,10 @@ installation is not a supported installation path.
 Tests that exercise lock ownership require `lsof` and a host with POSIX advisory
 locks (macOS or Linux).
 
+GitHub Actions runs Linux and Windows jobs. For macOS compatibility, packaging
+and research checks, follow the [local validation guide](docs/macos-local-validation.md)
+and record evidence from the tested commit.
+
 For dependency updates, follow the maintainer guide's
 [development dependency policy](docs/maintainer-release.md#development-dependency-policy)
 and [runtime pinning rules](docs/maintainer-release.md#runtime-dependency-pinning).

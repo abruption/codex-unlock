@@ -1,7 +1,8 @@
 # Handoff: proposed follow-ups outside this directory
 
 The decision record now incorporates section 1. Section 2 remains a proposal.
-The research CI in section 3 is integrated. These observations do not
+Section 3 records the earlier hosted workflow and the local procedure.
+These observations do not
 reproduce a real Codex process or a wrong signal to a real PID.
 
 ## 1. `docs/macos-owner-contract.md` (integrated observations)
@@ -52,11 +53,13 @@ remain user decisions.
    - a description in flight;
    - clean whole-record or selective omission.
 
-## 3. CI integration
+## 3. Hosted history and local validation
 
 The integrating reviewer added `.github/workflows/macos-visibility-research.yml`
-from the handoff proposal. Hosted macOS 15 ARM/Intel jobs have passed; consult
-the PR checks for the result at each revision.
+from the handoff proposal. Hosted macOS 15 ARM/Intel jobs passed at a
+historical revision. Use the
+[local procedure](../../docs/macos-local-validation.md#recovery-prerequisites-and-fileport-visibility)
+for current validation. The former workflow used these settings:
 
 - Runners: `macos-15` and `macos-15-intel`, with read-only `contents`
   permission and checkout pinned to the same SHA as the existing macOS
@@ -102,5 +105,5 @@ Hosted-runner limits to preserve:
 - Whether (b) should adopt the canary and the held-without-opener rule as
   candidates, knowing they do not detect selective omission.
 
-The research CI is already included. `not_executed` remains a failure; any
-future change to that requirement needs a separate review.
+`not_executed` remains a failure in the local procedure. Any future change
+to that requirement needs a separate review.

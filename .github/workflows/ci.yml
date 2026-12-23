@@ -70,14 +70,6 @@ jobs:
             platform: linux
             arch: x64
             node: "26.15.1"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "22.24.0"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "26.15.1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,7 +151,7 @@ jobs:
     needs: [package-artifact, git-install, release-contract, windows-npm-smoke]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every supported package installation
+      - name: Require hosted Linux and Windows package checks
         env:
           ARTIFACT_RESULT: ${{ needs.package-artifact.result }}
           GIT_RESULT: ${{ needs.git-install.result }}
@@ -176,7 +168,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,7 +185,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,54 +253,6 @@ jobs:
             platform: linux
             arch: arm64
             node: "26"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "22.24.0"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "22"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "24.24.0"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "24"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "26.15.1"
-          - runner: macos-15-intel
-            platform: darwin
-            arch: x64
-            node: "26"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "22.24.0"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "22"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "24.24.0"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "24"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "26.15.1"
-          - runner: macos-15
-            platform: darwin
-            arch: arm64
-            node: "26"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -333,7 +277,7 @@ jobs:
     needs: [compatibility]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every supported runtime
+      - name: Require every Linux runtime in the hosted matrix
         env:
           RESULT: ${{ needs.compatibility.result }}
         run: test "$RESULT" = success
@@ -345,7 +289,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04]
         node: [22, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -2,11 +2,10 @@
 
 The POSIX commands in the stable `codex-unlock` npm CLI support macOS and Linux. They require
 Node.js 22.23.4+ (22.x), 24.22.1+ (24.x), or 26.13.1+ (26.x), and `lsof`.
-Stable CLI support means that the published
-CLI can load its native advisory-lock dependency and that CI proves the full
-non-mutating evidence path, including native coordination, against a real lock
-owner. It does not mean that every
-Unix-like platform or architecture is assumed safe.
+Platform qualification checks that the CLI can load its native advisory-lock
+dependency and exercise the full non-mutating evidence path, including native
+coordination, against a real lock owner. Linux validation runs in GitHub
+Actions. macOS validation runs on a maintainer-controlled Mac.
 
 ## Security baseline
 
@@ -14,8 +13,8 @@ The minimum supported versions are **22.23.4** and **24.22.1** from the
 [October 2026 security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases),
 and **26.13.1** from the
 [November 2026 security release](https://nodejs.org/en/blog/release/v26.13.1).
-CI tests a pinned security baseline and the latest release on each supported
-line. The pinned baselines are **22.24.0** and **24.24.0** from the
+The validation matrix tests a pinned security baseline and the latest release
+on each supported line. The pinned baselines are **22.24.0** and **24.24.0** from the
 [December 2026 security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases),
 and **26.15.1** from the
 [December Node.js 26 follow-up](https://nodejs.org/en/blog/release/v26.15.1).
@@ -30,25 +29,27 @@ manager. See the [Node.js 26 LTS release notes](https://nodejs.org/en/blog/relea
 
 ## Verified matrix
 
-The `supported-tests` CI gate requires every combination below to pass:
+The `supported-tests` CI gate requires all hosted Linux rows. Run the macOS
+rows using the [local macOS validation guide](https://github.com/abruption/codex-unlock/blob/main/docs/macos-local-validation.md)
+and record the evidence for the exact commit under review or release.
 
-| Operating system | Architecture | GitHub runner | Node.js |
+| Operating system | Architecture | Validation host | Node.js |
 |---|---|---|---|
 | Ubuntu 24.04 | x64 | `ubuntu-24.04` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
 | Ubuntu 24.04 | arm64 | `ubuntu-24.04-arm` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
-| macOS 15 | x64 | `macos-15-intel` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
-| macOS 15 | arm64 | `macos-15` | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
+| macOS 15 | x64 | Local Intel Mac | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
+| macOS 15 | arm64 | Local Apple Silicon Mac mini | 22.24.0, latest 22.x, 24.24.0, latest 24.x, 26.15.1, latest 26.x |
 
-These explicit labels and architectures follow GitHub's
+The Linux labels and architectures follow GitHub's
 [hosted-runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 They are intentionally not expressed as `*-latest` aliases.
 
-The published package ships a runtime-only `npm-shrinkwrap.json`, so an npm
-installation receives the same exact `fs-ext-extra-prebuilt` and `nan`
-versions that this matrix validated, and nothing else.
+The published package ships a runtime-only `npm-shrinkwrap.json`. Both
+qualification paths test the exact `fs-ext-extra-prebuilt` and `nan` versions
+that the package installs.
 
-Each matrix job performs the normal type and integration suite and then runs a
-platform smoke test that verifies all of the following on the runner itself:
+Each row runs the type and integration suite and then the platform smoke.
+The smoke verifies the following on the test host:
 
 - `fs-ext-extra-prebuilt` loads for the active OS, architecture, and Node ABI;
 - a separate process holds a real exclusive advisory `flock`;

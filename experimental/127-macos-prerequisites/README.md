@@ -19,17 +19,14 @@ programs do not operate on real Codex homes or signal owners. A passing
 measurement does not prove production policy refusal, sole holder control,
 complete process visibility or atomic sampling. The Rust experiment pins
 1.90.0 by default; the Codex source audited in the owner contract uses Rust
-1.95.0. The CI matrix explicitly builds with both toolchains. No equivalence
+1.95.0. The local qualification builds with both toolchains. No equivalence
 of complete Codex launch paths follows from the fixture.
 
-The dedicated workflow runs on `macos-15` and `macos-15-intel`: Rust inheritance
-uses both 1.90.0 and 1.95.0; the toolchain-independent exec case runs once per
-OS architecture. Its configured matrix is not execution evidence until the
-corresponding run passes. Raw reports contain paths/PIDs; CI prints only a
-bounded summary, source/binary hashes, compiler metadata and result hash. The
-raw CI report is ephemeral; its hash alone is not a retained measurement artifact.
-The scripts send no termination signals. GitHub runner cancellation, job
-timeouts and runner cleanup may terminate leftover synthetic fixture processes.
+Use the [local macOS procedure](../../docs/macos-local-validation.md#recovery-prerequisites-and-fileport-visibility).
+Rust inheritance uses both 1.90.0 and 1.95.0. The toolchain-independent exec
+case runs once per OS architecture. Keep raw reports containing paths and PIDs
+private and share bounded summaries with source, binary and result hashes.
+The scripts send no termination signals.
 
 The [2026-10-18 post-merge run](https://github.com/abruption/codex-unlock/actions/runs/39113286839)
 at `9901416f48236bcacd6e06a55040d0c7813a5c6a` completed all four jobs.
