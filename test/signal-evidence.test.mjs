@@ -159,8 +159,8 @@ test("late evidence preserves an unchanged owner control", { timeout: 30_000 }, 
 
 for (const [label, dependency, reason] of [
   ["an empty owner lock set", { lockFilesOpenedByProcess: async () => ({ paths: [] }) }, "owner_lock_set_changed_before_signal"],
-  ["unknown owner lock set", { lockFilesOpenedByProcess: async () => ({ paths: [], error: "injected lsof failure" }) }, "owner_lock_set_unknown_before_signal:"],
-  ["throwing owner lock lookup", { lockFilesOpenedByProcess: async () => { throw new Error("injected lookup failure"); } }, "owner_lock_set_unknown_before_signal:"],
+  ["unknown owner lock set", { lockFilesOpenedByProcess: async () => ({ paths: [], error: "injected lsof failure" }) }, "owner_lock_set_unknown_before_signal:lookup_failed"],
+  ["throwing owner lock lookup", { lockFilesOpenedByProcess: async () => { throw new Error("injected lookup failure"); } }, "owner_lock_set_unknown_before_signal:lookup_threw"],
   ["unavailable process sample", { processStartTime: async () => ({ status: "unknown", startTime: null, error: "injected ps failure" }) }, "owner_changed_before_signal"],
   ["throwing process sample", { processStartTime: async () => { throw new Error("injected ps failure"); } }, "owner_observation_failed_before_signal:"],
   ["failed synchronous transcript sample", { transcriptSnapshot: () => { throw new Error("injected lstat failure"); } }, "transcript_observation_failed_before_signal:"],
@@ -169,7 +169,12 @@ for (const [label, dependency, reason] of [
     const value = await signalFixture(t);
     const result = await unlockWithLease(value, dependency);
     assertRefusedUntouched(value, result);
-    assert.ok(result.reasons.some((value) => value.startsWith(reason)));
+    if (reason.endsWith(":")) {
+      assert.ok(result.reasons.some((value) => value.startsWith(reason)));
+    } else {
+      assert.ok(result.reasons.includes(reason));
+    }
+    assert.doesNotMatch(JSON.stringify(result), /injected (?:lsof|lookup) failure/);
   });
 }
 

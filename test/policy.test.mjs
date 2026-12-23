@@ -126,6 +126,26 @@ test("fails closed when owner lookup and current-family evidence are unavailable
   assert.ok(decision.blockers.includes("owner_lock_files_unavailable"));
 });
 
+test("a failed owner lock lookup does not imply another lock was found", () => {
+  const decision = evaluateSafety(evidence({ ownerLockFiles: [] }), context({
+    ownerLockError: "incomplete descriptor list",
+  }));
+  assert.equal(decision.safeToUnlock, false);
+  assert.deepEqual(decision.blockers, ["owner_lock_file_lookup_failed"]);
+  const unavailable = evaluateSafety(evidence({ ownerLockFiles: null }), context({
+    ownerLockError: "incomplete descriptor list",
+  }));
+  assert.equal(unavailable.safeToUnlock, false);
+  assert.deepEqual(unavailable.blockers, [
+    "owner_lock_file_lookup_failed", "owner_lock_files_unavailable",
+  ]);
+  for (const ownerLockFiles of [[], ["/other.lock"], [LOCK_PATH, "/other.lock"]]) {
+    const mismatch = evaluateSafety(evidence({ ownerLockFiles }), context());
+    assert.equal(mismatch.safeToUnlock, false);
+    assert.deepEqual(mismatch.blockers, ["owner_holds_other_thread_locks"]);
+  }
+});
+
 test("refuses incomplete transcript evidence", () => {
   const value = evidence();
   value.transcript = {
