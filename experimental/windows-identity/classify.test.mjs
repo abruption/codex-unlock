@@ -1,6 +1,7 @@
 // Unit tests with mock observations only. They run on any host and say
 // nothing about real Windows behavior; see README for the evidence tiers.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -55,6 +56,7 @@ function secObs(overrides = {}) {
   return {
     ok: true,
     noFollow: true,
+    identity: '00112233445566aa:01020304050607080000000000000000',
     attributes: 0x20,
     reparseTag: 0,
     tokenUserClass: 'self',
@@ -68,7 +70,8 @@ function secObs(overrides = {}) {
 }
 
 function ace(sidClass, mask, extra = {}) {
-  return { type: 'allow', sidClass, mask, flags: 0, inherited: false, inheritOnly: false, ...extra }
+  const flags = (extra.inherited ? 0x10 : 0) | (extra.inheritOnly ? 0x08 : 0)
+  return { type: 'allow', sidClass, mask, flags, inherited: false, inheritOnly: false, ...extra }
 }
 
 const RECORDED = { pid: 4242, createFiletime: '134050000000000001' }
@@ -98,16 +101,27 @@ const MATCH = { state: 'match' }
 const SHIFTED = { pid: 4242, createFiletime: '134050000000000002' }
 const SELF = { pid: 100, createFiletime: '134040000000000000' }
 
+const shapedPaths = {
+  home: 'C:\\Lab\\home',
+  lock_dir: 'C:\\Lab\\home\\thread-writer-locks',
+  coordination: 'C:\\Lab\\home\\thread-writer-locks\\.coordination.lock',
+  thread_lock: 'C:\\Lab\\home\\thread-writer-locks\\t.lock',
+  transcript: 'C:\\Lab\\home\\sessions\\rollout-t.jsonl',
+}
+
+function shapedObs(key) {
+  const requestedPath = shapedPaths[key]
+  const factory = key === 'home' || key === 'lock_dir' ? dirObs : fileObs
+  return factory({
+    requestedPath, finalPath: `\\\\?\\${requestedPath}`,
+    fileId: (Object.keys(shapedPaths).indexOf(key) + 1).toString().padStart(32, '0'),
+  })
+}
+
 const builders = {
-  'file:home': () => ({ kind: 'file', track: 'W1', expectKind: 'directory', obs: dirObs(), expect: MATCH }),
-  'file:lock_dir': () => ({ kind: 'file', track: 'W1', expectKind: 'directory', obs: dirObs(), expect: MATCH }),
-  'file:coordination': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'file:thread_lock': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'file:transcript': () => ({ kind: 'file', track: 'W1', expectKind: 'file', obs: fileObs(), expect: MATCH }),
-  'same_handle:before_after': () => ({ kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(), after: fileObs(), expect: MATCH }),
   'case_variant:path': () => ({
-    kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(),
-    after: fileObs({ requestedPath: 'C:\\Lab\\home\\thread-writer-locks\\T.LOCK' }), expect: MATCH,
+    kind: 'file_compare', track: 'W1', expectKind: 'file', before: shapedObs('thread_lock'),
+    after: { ...shapedObs('thread_lock'), requestedPath: 'C:\\Lab\\home\\thread-writer-locks\\T.LOCK' }, expect: MATCH,
   }),
   'path_replacement:file': () => ({
     kind: 'file_compare', track: 'W1', expectKind: 'file', before: fileObs(), after: fileObs({ fileId: 'aa'.repeat(16) }),
@@ -166,6 +180,11 @@ const builders = {
   'proc:child_live': () => ({ kind: 'process', track: 'W3', recorded: RECORDED, obs: procObs(), expect: { state: 'live_same_user' } }),
   'proc:child_start_mismatch': () => ({ kind: 'process', track: 'W3', recorded: SHIFTED, obs: procObs(), expect: U('identity_changed') }),
   'mode:child': () => ({ kind: 'mode', track: 'W3', obs: procObs(), expect: U('not_codex_image') }),
+  'proc:child_live_recheck': () => {
+    const { commandLine, ...obs } = procObs()
+    obs.commandLineSha256 = createHash('sha256').update(commandLine).digest('hex')
+    return { kind: 'process', track: 'W3', recorded: RECORDED, obs, expect: { state: 'live_same_user' } }
+  },
   'eof:child': () => ({ kind: 'setup', track: 'setup', ok: true, exited: true, exitCode: 0, win32: 0 }),
   'proc:child_after_exit': () => ({
     kind: 'process', track: 'W3', recorded: RECORDED, obs: procObs({ wait: 'signaled', waitAfter: 'signaled' }), expect: { state: 'exited' },
@@ -195,7 +214,21 @@ const builders = {
 
 function build(name) {
   if (builders[name]) return { case: name, ...builders[name](), safeToUnlock: false }
-  if (name.startsWith('sec:')) return { case: name, kind: 'security', track: 'W2', obs: secObs(), expect: MATCH, safeToUnlock: false }
+  if (name.startsWith('file:') || name.startsWith('same_handle:')) {
+    const key = name === 'same_handle:before_after' ? 'thread_lock' : name.split(':')[1]
+    const obs = shapedObs(key)
+    const base = { case: name, track: 'W1', expectKind: obs.directory ? 'directory' : 'file', expect: MATCH, safeToUnlock: false }
+    return name.startsWith('file:') ? { ...base, kind: 'file', obs }
+      : { ...base, kind: 'file_compare', before: obs, after: shapedObs(key) }
+  }
+  if (name.startsWith('sec:')) {
+    const key = name.slice(4)
+    const file = Object.hasOwn(shapedPaths, key) ? shapedObs(key) : null
+    const obs = file ? secObs({
+      identity: `${file.volumeSerial}:${file.fileId}`, attributes: file.attributes, requestedPath: file.requestedPath,
+    }) : secObs()
+    return { case: name, kind: 'security', track: 'W2', obs, expect: MATCH, safeToUnlock: false }
+  }
   return { case: name, kind: 'setup', track: 'setup', ok: true, win32: 0, safeToUnlock: false }
 }
 
@@ -210,6 +243,11 @@ function mockRun({ fault = null, edit = (body) => body, cleanup = {} } = {}) {
   if (spec?.stopAfter) names = names.slice(0, names.indexOf(spec.stopAfter) + 1)
   if (spec?.omit) names = names.filter((name) => !spec.omit.has(name))
   let body = names.map(build)
+  for (const [i, record] of body.entries()) {
+    if (record.kind === 'security' && record.obs?.ok === true && !record.obs.requestedPath) {
+      record.obs.identity = '00112233445566aa:' + (i + 100).toString(16).padStart(32, '0')
+    }
+  }
   if (spec?.failure) {
     const failed = body.find((record) => record.case === spec.failure.case)
     Object.assign(failed, { ok: false, exited: spec.failure.exited, exitCode: spec.failure.exitCode })
@@ -231,11 +269,60 @@ const replace = (name, patch) => (body) => body.map((record) => record.case === 
 
 // ---- W1 ---------------------------------------------------------------------
 
+test('W1 each same-handle sample must stay bound to its original shaped object', () => {
+  for (const key of Object.keys(shapedPaths)) {
+    const name = key === 'thread_lock' ? 'same_handle:before_after' : `same_handle:${key}`
+    for (const side of ['before', 'after']) {
+      const obs = shapedObs(key)
+      for (const patch of [
+        { fileId: 'ab'.repeat(16) }, { fileId: '00'.repeat(16) }, { fileId: 'ff'.repeat(16) },
+        { fileId: 'invalid' }, { volumeSerial: 'ab'.repeat(8) }, { links: 2 },
+        { requestedPath: obs.requestedPath.toUpperCase() }, { directory: !obs.directory },
+        { attributes: obs.attributes ^ 0x02 }, { reparseTag: 1 }, { deletePending: true },
+      ]) {
+        const run = mockRun({ edit: replace(name, { [side]: { ...obs, ...patch } }) })
+        assert.ok(evaluateJsonl(run).collection.errors.includes(`file_binding_contradiction:${name}:${side}`))
+      }
+    }
+    const unrelated = { ...shapedObs(key), fileId: 'ab'.repeat(16) }
+    const both = mockRun({ edit: replace(name, { before: unrelated, after: unrelated }) })
+    assert.equal(evaluateJsonl(both).exitCode, 2)
+    assert.equal(evaluateJsonl(mockRun({ edit: (body) => body.filter((r) => r.case !== name) })).exitCode, 2)
+  }
+  const duplicated = { ...shapedObs('lock_dir'), fileId: shapedObs('home').fileId }
+  const summary = evaluateJsonl(mockRun({ edit: replace('file:lock_dir', { obs: duplicated }) }))
+  assert.ok(summary.collection.errors.includes('duplicate_object:file:lock_dir'))
+  const fault = 'during_file_cases'
+  const extra = mockRun({ fault, edit: (body) => [...body.slice(0, -1), build('same_handle:home'), body.at(-1)] })
+  assert.equal(evaluateJsonl(extra, { fault }).exitCode, 2)
+})
+
 test('W1 plain file through a no-follow handle matches on the 128-bit identity', () => {
   const result = classifyFileObservation(fileObs(), { kind: 'file' })
   assert.equal(result.state, 'match')
   assert.equal(result.identity, '00112233445566aa:01020304050607080000000000000000')
   assert.equal(result.safeToUnlock, false)
+})
+
+test('W1 rejects impossible link counts even across three consistent directory samples', () => {
+  for (const links of [2 ** 32, 2 ** 53]) {
+    const obs = { ...shapedObs('home'), links }
+    assert.equal(classifyFileObservation(obs).reason, 'standard_info_missing')
+    const run = mockRun({ edit: (body) => {
+      body.find((r) => r.case === 'file:home').obs = obs
+      Object.assign(body.find((r) => r.case === 'same_handle:home'), { before: obs, after: obs })
+      return body
+    } })
+    assert.equal(evaluateJsonl(run).exitCode, 2)
+  }
+})
+
+test('W1 only the case control changes the leaf spelling, never the parent', () => {
+  const before = shapedObs('thread_lock')
+  for (const requestedPath of [before.requestedPath, before.requestedPath.toUpperCase(), 'C:\\other\\T.LOCK']) {
+    const run = mockRun({ edit: replace('case_variant:path', { after: { ...before, requestedPath } }) })
+    assert.equal(evaluateJsonl(run).exitCode, 2)
+  }
 })
 
 test('W1 missing, denied or partial evidence is unknown', () => {
@@ -328,6 +415,42 @@ test('W1 path agreement requires absolute DOS or UNC forms', () => {
 })
 
 // ---- W2 ---------------------------------------------------------------------
+
+test('W2 requires valid same-handle identities and unambiguous ACE flags', () => {
+  for (const identity of [undefined, null, 5, 'invalid', secObs().identity.toUpperCase(),
+    '00112233445566aa:' + '0'.repeat(32), '00112233445566aa:' + 'f'.repeat(32)]) {
+    const result = classifySecurity(secObs({ identity }))
+    assert.equal(result.state, 'unknown')
+    assert.equal(result.reason, 'identity_missing')
+  }
+  for (const flags of [undefined, null, '0', 0.1, -1, 256, 0x20, 0x40, 0x80, 0x08, 0x10]) {
+    const result = classifySecurity(secObs({ aces: [ace('self', 0x1f01ff, { flags })] }))
+    assert.equal(result.reason, 'ace_flags_conflict')
+  }
+  const writer = ace('everyone', 0x120116, { inheritOnly: true, flags: 0 })
+  assert.equal(classifySecurity(secObs({ aces: [writer] })).reason, 'ace_flags_conflict')
+})
+
+test('W2 binds each security record to its own W1 object', () => {
+  const duplicate = secObs({ identity: build('sec:home').obs.identity })
+  const repeated = evaluateJsonl(mockRun({ edit: replace('sec:scratch_root', { obs: duplicate }) }))
+  assert.ok(repeated.collection.errors.includes('duplicate_object:sec:scratch_root'))
+  for (const key of Object.keys(shapedPaths)) {
+    const name = `sec:${key}`
+    const base = build(name).obs
+    const other = build(key === 'home' ? 'sec:lock_dir' : 'sec:home').obs
+    for (const patch of [
+      { identity: other.identity }, { requestedPath: other.requestedPath }, { attributes: base.attributes ^ 0x02 },
+      { identity: undefined }, { reparseTag: 1 }, { ok: false },
+    ]) {
+      const run = mockRun({ edit: replace(name, { obs: { ...base, ...patch } }) })
+      const result = evaluateJsonl(run)
+      assert.equal(result.exitCode, 2)
+      assert.ok(result.collection.errors.includes(`security_binding_contradiction:${name}`))
+      assert.equal(result.safeToUnlock, false)
+    }
+  }
+})
 
 test('W2 exact current-user owner with only self writes matches', () => {
   const result = classifySecurity(secObs())
@@ -579,8 +702,43 @@ test('fault records must retain their suite_error case and setup track', () => {
   }
 })
 
+test('W3 the last live check uses the same child before EOF without repeating its command line', () => {
+  const name = 'proc:child_live_recheck'
+  const before = build(name)
+  for (const patch of [
+    { pid: 999 }, { createFiletime: SHIFTED.createFiletime }, { sidClass: 'other' },
+    { wait: 'signaled' }, { waitAfter: 'failed' }, { imageBase: null }, { imageBase: 'other.exe' },
+    { pidWin32: 5 }, { timesWin32: 5 }, { commandLineSha256: undefined }, { commandLineSha256: 'a'.repeat(64) },
+    { commandLine: 'private-marker' },
+  ]) {
+    const result = evaluateJsonl(mockRun({ edit: replace(name, { obs: { ...before.obs, ...patch } }) }))
+    assert.ok(result.collection.errors.includes(`binding_contradiction:${name}`))
+    assert.equal(result.safeToUnlock, false)
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|cmd\.exe \/d \/q/)
+  }
+  for (const recorded of [SHIFTED, { ...RECORDED, pid: 42 }]) {
+    assert.equal(evaluateJsonl(mockRun({ edit: replace(name, { recorded }) })).exitCode, 2)
+  }
+  for (const fault of ['after_child_launch', 'during_child_observation']) {
+    assert.ok(!mockRun({ fault }).includes(name))
+  }
+  for (const patch of [{ pidWin32: 5 }, { timesWin32: undefined }, { commandLine: '' }]) {
+    const fault = 'during_child_observation'
+    const run = mockRun({ fault, edit: replace('proc:child_live', { obs: procObs(patch) }) })
+    assert.equal(evaluateJsonl(run, { fault }).exitCode, 2)
+  }
+  const reordered = mockRun({ edit: (body) => {
+    const index = body.findIndex((r) => r.case === name)
+    const [record] = body.splice(index, 1)
+    body.splice(index + 1, 0, record)
+    return body
+  } })
+  assert.equal(evaluateJsonl(reordered).exitCode, 2)
+  assert.equal(evaluateJsonl(mockRun({ edit: (body) => body.filter((r) => r.case !== name) })).exitCode, 2)
+})
+
 test('process cases require their own held or fresh handle evidence', () => {
-  for (const name of ['proc:self', 'proc:child_live', 'proc:child_after_exit',
+  for (const name of ['proc:self', 'proc:child_live', 'proc:child_live_recheck', 'proc:child_after_exit',
     'proc:child_fresh_open_while_held', 'proc:pid_reuse']) {
     const summary = evaluateJsonl(mockRun({ edit: (body) => body.map((record) => record.case !== name ? record : {
       ...record, obs: { ...record.obs, handleSource: record.obs.handleSource === 'held' ? 'fresh_open' : 'held' },

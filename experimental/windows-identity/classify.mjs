@@ -4,6 +4,7 @@
 // safeToUnlock=false, and missing, denied or ambiguous evidence is `unknown`.
 // A run is judged against the closed MANIFEST below, never against the
 // expectations the producer wrote into its own records.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
@@ -130,7 +131,7 @@ export function classifyFileObservation(obs, options = {}) {
     /^0+$/.test(obs.fileId) || /^f+$/.test(obs.fileId)) {
     return unknown('file_id_128_missing')
   }
-  if (!Number.isInteger(obs.links) || obs.links < 1 ||
+  if (!isUint32(obs.links) || obs.links < 1 ||
     typeof obs.deletePending !== 'boolean' || typeof obs.directory !== 'boolean') {
     return unknown('standard_info_missing')
   }
@@ -166,6 +167,7 @@ export function classifyFileCompare(before, after, options = {}) {
     return unknown('identity_changed')
   }
   if (first.filesystem !== second.filesystem) return unknown('filesystem_changed')
+  if (before.attributes !== after.attributes || before.links !== after.links) return unknown('metadata_changed')
   return { state: 'match', identity: first.identity, safeToUnlock: false }
 }
 
@@ -184,6 +186,8 @@ export function classifySecurity(obs) {
   if ((obs.attributes & FILE_ATTRIBUTE_REPARSE_POINT) !== 0 || obs.reparseTag !== 0) {
     return unknown('reparse_point')
   }
+  if (typeof obs.identity !== 'string' || !/^[0-9a-f]{16}:[0-9a-f]{32}$/.test(obs.identity) ||
+    /:(?:0{32}|f{32})$/.test(obs.identity)) return unknown('identity_missing')
   if (obs.tokenUserClass !== 'self') return unknown('token_user_missing')
   if (typeof obs.ownerClass !== 'string' || obs.ownerClass.length === 0) return unknown('owner_missing')
   if (obs.ownerClass !== 'self') return refuse('owner_not_current_user', { ownerClass: obs.ownerClass })
@@ -201,6 +205,9 @@ export function classifySecurity(obs) {
       typeof ace.inherited !== 'boolean' || typeof ace.inheritOnly !== 'boolean') {
       return unknown('dacl_unparsed')
     }
+    if (!isUint32(ace.flags) || ace.flags > 0x1f ||
+      ace.inherited !== ((ace.flags & 0x10) !== 0) ||
+      ace.inheritOnly !== ((ace.flags & 0x08) !== 0)) return unknown('ace_flags_conflict')
     if (ace.type !== 'allow' && ace.type !== 'deny') return unknown('unsupported_ace')
     if (ace.inherited) inherited += 1
     else explicit += 1
@@ -336,6 +343,10 @@ export const MANIFEST = Object.freeze([
   fileCase('file:coordination', 'file', MATCH),
   fileCase('file:thread_lock', 'file', MATCH),
   fileCase('file:transcript', 'file', MATCH),
+  compareCase('same_handle:home', 'directory', MATCH),
+  compareCase('same_handle:lock_dir', 'directory', MATCH),
+  compareCase('same_handle:coordination', 'file', MATCH),
+  compareCase('same_handle:transcript', 'file', MATCH),
   compareCase('same_handle:before_after', 'file', MATCH),
   compareCase('case_variant:path', 'file', MATCH),
   setup(1, 'create:replaced'),
@@ -392,6 +403,7 @@ export const MANIFEST = Object.freeze([
   procCase('proc:child_live', { state: 'live_same_user' }),
   procCase('proc:child_start_mismatch', u('identity_changed')),
   entry(3, 'mode:child', { kind: 'mode', track: 'W3', expect: u('not_codex_image') }),
+  procCase('proc:child_live_recheck', { state: 'live_same_user' }),
   setup(3, 'eof:child'),
   procCase('proc:child_after_exit', { state: 'exited' }),
   procCase('proc:child_fresh_open_while_held', { state: 'exited' }),
@@ -564,8 +576,74 @@ function checkCleanup(record, spec) {
   return null
 }
 
+const SHAPED = ['home', 'lock_dir', 'coordination', 'thread_lock', 'transcript']
+
+function expectedSpelling(original, path, variant) {
+  if (!variant) return original === path
+  const leaf = original.lastIndexOf('\\') + 1
+  return original !== path && path === original.slice(0, leaf) + original.slice(leaf).toUpperCase()
+}
+
+// The manifest enforces presence for the planned prefix (including faults).
+// A locally consistent pair must also refer back to its original object.
+// This cannot detect a swap and restoration between observations.
+function checkShapedFiles(byCase, errors) {
+  const identities = new Set()
+  for (const key of SHAPED) {
+    const original = byCase.get(`file:${key}`)
+    const kind = key === 'home' || key === 'lock_dir' ? 'directory' : 'file'
+    const source = classifyFileObservation(original?.obs, { kind })
+    const security = byCase.get(`sec:${key}`)
+    if (security && (source.state !== 'match' || security.obs?.ok !== true ||
+      security.obs.identity !== source.identity || security.obs.requestedPath !== original.obs.requestedPath ||
+      security.obs.attributes !== original.obs.attributes || security.obs.reparseTag !== original.obs.reparseTag)) {
+      errors.push(`security_binding_contradiction:sec:${key}`)
+    }
+    if (source.state === 'match') {
+      if (identities.has(source.identity)) errors.push(`duplicate_object:file:${key}`)
+      identities.add(source.identity)
+    }
+    const names = key === 'thread_lock' ? ['same_handle:before_after', 'case_variant:path'] : [`same_handle:${key}`]
+    for (const name of names) {
+      const pair = byCase.get(name)
+      if (!pair) continue
+      for (const side of ['before', 'after']) {
+        const observed = pair[side]
+        const allowVariant = name === 'case_variant:path' && side === 'after'
+        if (source.state !== 'match' ||
+          classifyFileCompare(original.obs, observed, { kind }).state !== 'match' ||
+          !expectedSpelling(original.obs.requestedPath, observed.requestedPath, allowVariant)) {
+          errors.push(`file_binding_contradiction:${name}:${side}`)
+        }
+      }
+    }
+  }
+  for (const [name, record] of byCase) {
+    if (record.kind !== 'security' || record.obs?.ok !== true || SHAPED.includes(name.slice(4))) continue
+    if (identities.has(record.obs.identity)) errors.push(`duplicate_object:${name}`)
+    identities.add(record.obs.identity)
+  }
+}
+
+function liveChildSample({ recorded, obs }) {
+  return classifyProcess(recorded, obs).state === 'live_same_user' && obs.handleSource === 'held' &&
+    obs.pidWin32 === 0 && obs.timesWin32 === 0 && typeof obs.imageBase === 'string' && obs.imageBase.trim().length > 0
+}
+
+function sameLiveChild(initial, recheck) {
+  if (!initial || !isDeepStrictEqual(initial.recorded, recheck.recorded)) return false
+  if (!liveChildSample(initial) || !liveChildSample(recheck)) return false
+  const line = initial.obs.commandLine
+  // Command text is mutable. This is a consistency check in addition to
+  // process identity, and never a reason to authorize an action.
+  return typeof line === 'string' && line.trim().length > 0 &&
+    initial.obs.imageBase === recheck.obs.imageBase && !Object.hasOwn(recheck.obs, 'commandLine') &&
+    recheck.obs.commandLineSha256 === createHash('sha256').update(line, 'utf8').digest('hex')
+}
+
 function crossChecks(byCase, env) {
   const errors = []
+  checkShapedFiles(byCase, errors)
   for (const [name, record] of byCase) {
     if (record.kind === 'security' && record.obs?.ok === true && record.obs.tokenOwnerClass !== env.tokenOwnerClass) {
       errors.push(`environment_contradiction:${name}`)
@@ -576,7 +654,12 @@ function crossChecks(byCase, env) {
   }
   const launch = byCase.get('launch:child')
   const live = byCase.get('proc:child_live')
+  const recheck = byCase.get('proc:child_live_recheck')
+  if (recheck && !sameLiveChild(live, recheck)) errors.push('binding_contradiction:proc:child_live_recheck')
   if (live) {
+    if (!liveChildSample(live) || typeof live.obs.commandLine !== 'string' || !live.obs.commandLine.trim()) {
+      errors.push('binding_incomplete:proc:child_live')
+    }
     const bound = live.recorded
     if (!launch || launch.pid !== bound?.pid) errors.push('binding_contradiction:launch:child')
     for (const name of ['proc:child_after_exit', 'proc:child_fresh_open_while_held', 'proc:fresh_open_after_release']) {

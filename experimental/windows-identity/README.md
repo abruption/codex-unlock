@@ -91,12 +91,20 @@ specifies (see below) and anything else is a failure of the fault check.
 
 ### W1 file identity
 
-Each path is opened once with `FILE_READ_ATTRIBUTES | READ_CONTROL`, share
+Each observation uses `FILE_READ_ATTRIBUTES | READ_CONTROL`, share
 read/write/delete, and `FILE_FLAG_BACKUP_SEMANTICS |
 FILE_FLAG_OPEN_REPARSE_POINT`. Through that one handle the observer reads
 `FILE_ATTRIBUTE_TAG_INFO`, `FILE_ID_INFO` (volume serial plus the 128-bit
 identifier), `FILE_STANDARD_INFO`, `GetFinalPathNameByHandleW` and the
 volume's filesystem name.
+
+After the initial pass the observer takes two samples of each fixture object
+through one handle. It retains the thread handle for the case-variant
+control and closes the other four after each pair. Both samples must agree with
+the initial requested path, full file identity, kind, attributes, link count
+and filesystem. Only the case-variant control permits a spelling change.
+The five identities must be distinct. These samples cannot detect a swap
+and restoration between observations.
 
 **No-follow applies to the last path component only.** Ancestor directories
 are traversed normally, so a reparse point or replacement higher in the path
@@ -131,6 +139,13 @@ observer as raw values: they become `self` (the current token user),
 where `<tag>` is a per-run keyed hash that only distinguishes principals
 within one run. The DACL is reported as `daclState`: `present`, `null` (DACL
 flag set without an ACL) or `absent`.
+
+The same handle supplies the full volume and file identity for each security
+observation. For the five W1 objects, the evaluator also checks the identity,
+requested path, attributes and reparse tag against the initial W1 record.
+Other security fixtures have no W1 counterpart. ACE inheritance booleans must
+agree with the recorded flags before they can affect a decision. Missing or
+inconsistent evidence cannot qualify the run.
 
 | Condition | Result |
 | --- | --- |
@@ -179,6 +194,14 @@ The manifest also fixes the handle source per case: PID-reuse and fresh-open
 cases require `fresh_open`, while observations of the retained child handle
 require `held`. Each mode record must equal the corresponding process sample.
 A creation-time difference from a retained handle is not PID-reuse coverage.
+
+Immediately before stdin EOF, the lab samples the retained child handle
+again. The PID, creation time, token class, image and both wait results must
+still agree with the initial live observation. The second sample carries a
+SHA-256 digest of the UTF-8 command line so the evaluator can compare it
+without repeating that text. A missing command line or unavailable digest
+makes collection incomplete. Command text can change. Agreement establishes
+consistency at the sample points only. The JSONL remains private.
 
 | Condition | Result |
 | --- | --- |
@@ -261,7 +284,8 @@ under the host's existing execution policy, then
 | Case | Track | Manifest expectation |
 | --- | --- | --- |
 | `file:home`, `file:lock_dir`, `file:coordination`, `file:thread_lock`, `file:transcript` | W1 | `match` |
-| `same_handle:before_after`, `case_variant:path` (upper-cased leaf) | W1 | `match` |
+| `same_handle:home`, `same_handle:lock_dir`, `same_handle:coordination`, `same_handle:transcript` | W1 | `match` |
+| `same_handle:before_after` (thread), `case_variant:path` (upper-cased leaf) | W1 | `match` |
 | `path_replacement:file` (rename under an open handle, then recreate) | W1 | `unknown/identity_changed` |
 | `path_replacement:same_handle` | W1 | `unknown/path_handle_mismatch` |
 | `parent_replacement:dir` | W1 | `unknown/identity_changed` |
@@ -276,7 +300,7 @@ under the host's existing execution policy, then
 | `sec:other_reader_only`, `sec:privileged_writers` | W2 | `match` |
 | `sec:deny_other` (deny-all ACE for ANONYMOUS LOGON) | W2 | `match`. Hypothesis: the observer token does not contain ANONYMOUS LOGON, so the deny ACE does not affect the observer's own open. Unmeasured |
 | `sec:null_dacl` | W2 | `refuse/null_dacl` |
-| `proc:self`, `proc:child_live` | W3 | `live_same_user` |
+| `proc:self`, `proc:child_live`, `proc:child_live_recheck` (before EOF) | W3 | `live_same_user` |
 | `proc:child_start_mismatch` | W3 | `unknown/identity_changed` |
 | `proc:child_after_exit`, `proc:child_fresh_open_while_held` | W3 | `exited` |
 | `proc:fresh_open_after_release` | W3 | recorded only |
