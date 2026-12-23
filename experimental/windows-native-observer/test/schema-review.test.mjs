@@ -7,7 +7,7 @@ import { unmeasuredReason } from '../lib.mjs'
 const fileId = '0000000000000001:00000000000000000000000000000001'
 const token = {
   ok: true, pid: 123, integritySid: 'S-1-16-8192', userSid: 'S-1-5-21-123-1001',
-  tokenOpened: true, elevationType: 3,
+  tokenOpened: true, elevationType: 3, sessionId: 1,
 }
 const processRecord = {
   ...token, opened: true, state: 'live', image: 'C:\\tools\\codex.exe',

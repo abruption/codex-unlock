@@ -99,6 +99,8 @@ export const FORMATS = Object.freeze({
   int: (v) => Number.isInteger(v),
   nonNegInt: (v) => Number.isInteger(v) && v >= 0,
   posInt: (v) => Number.isSafeInteger(v) && v > 0,
+  // WinObserver.IntInfo returns a signed 32-bit integer or -1 on failure.
+  sessionId: (v) => Number.isInteger(v) && v >= 0 && v <= 0x7fffffff,
   // TOKEN_ELEVATION_TYPE: Default, Full or Limited. Missing/failed queries
   // are unusable evidence; integrity level cannot substitute for this value.
   elevationType: (v) => v === 1 || v === 2 || v === 3,
@@ -212,7 +214,7 @@ export const STEP_SCHEMAS = Object.freeze({
     required: { complete: f('bool'), files: f('hashMap'), sourceCommit: f('commit') },
     invariants: { harness_name_set: (o) => sameKeySet(o.files, HARNESS_FILES) },
   },
-  'preflight:token.self': { required: { integritySid: f('sid'), userSid: f('anySid'), tokenOpened: f('bool'), pid: f('posInt'), elevationType: f('elevationType') } },
+  'preflight:token.self': { required: { integritySid: f('sid'), userSid: f('anySid'), tokenOpened: f('bool'), pid: f('posInt'), elevationType: f('elevationType'), sessionId: f('sessionId') } },
   'preflight:binary.sha256': {
     required: { path: f('localPath'), size: f('posInt'), sha256: f('sha256'), expected: f('sha256') },
   },
@@ -265,7 +267,7 @@ export const STEP_SCHEMAS = Object.freeze({
     required: { complete: f('bool'), files: f('hashMap'), manifestSha256: f('sha256') },
     invariants: { harness_name_set: (o) => sameKeySet(o.files, HARNESS_FILES) },
   },
-  'observe:token.self': { required: { integritySid: f('sid'), userSid: f('anySid'), tokenOpened: f('bool'), pid: f('posInt'), elevationType: f('elevationType') } },
+  'observe:token.self': { required: { integritySid: f('sid'), userSid: f('anySid'), tokenOpened: f('bool'), pid: f('posInt'), elevationType: f('elevationType'), sessionId: f('sessionId') } },
   'observe:home.identity': { required: { ...PATH_FIELDS, ...ACL_FIELDS } },
   'observe:run': {
     required: {
@@ -281,7 +283,7 @@ export const STEP_SCHEMAS = Object.freeze({
     required: {
       pid: f('posInt'), opened: f('bool'), state: f('string'), createFiletime: f('filetime'),
       image: f('localPath'), tokenOpened: f('bool'), integritySid: f('sid'), userSid: f('anySid'),
-      elevationType: f('elevationType'),
+      elevationType: f('elevationType'), sessionId: f('sessionId'),
     },
     invariants: { live_requires_handles: (o) => o.state !== 'live' || (o.opened === true && o.tokenOpened === true) },
   },
@@ -291,7 +293,7 @@ export const STEP_SCHEMAS = Object.freeze({
     required: {
       pid: f('posInt'), opened: f('bool'), state: f('string'), createFiletime: f('filetime'),
       image: f('localPath'), tokenOpened: f('bool'), integritySid: f('sid'), userSid: f('anySid'),
-      elevationType: f('elevationType'),
+      elevationType: f('elevationType'), sessionId: f('sessionId'),
     },
     invariants: { live_requires_handles: (o) => o.state !== 'live' || (o.opened === true && o.tokenOpened === true) },
   },
@@ -354,7 +356,7 @@ export const STEP_SCHEMAS = Object.freeze({
     required: {
       pid: f('posInt'), opened: f('bool'), state: f('string'), createFiletime: f('filetime'),
       image: f('localPath'), tokenOpened: f('bool'), integritySid: f('sid'), userSid: f('anySid'),
-      elevationType: f('elevationType'),
+      elevationType: f('elevationType'), sessionId: f('sessionId'),
     },
     invariants: { live_requires_handles: (o) => o.state !== 'live' || (o.opened === true && o.tokenOpened === true) },
   },
@@ -441,6 +443,7 @@ export const EXPECTATIONS = Object.freeze([
 // The closed set of record steps each mode may contain. Any other step, or an
 // orchestrator_error record, invalidates the file.
 export function knownSteps(mode) {
+  if (mode === 'fixture-meta') return new Set(['token.self', 'fixture.harness'])
   return new Set(EXPECTATIONS.filter((e) => e.mode === mode && e.measurable !== false).map((e) => e.step))
 }
 

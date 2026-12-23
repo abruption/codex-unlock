@@ -407,6 +407,8 @@ const DERIVATIONS = {
     if (!ctx.label) return unk('label_unresolved')
     if (o.tokenOpened !== true) return unk('token_not_opened')
     if (o.integritySid !== INTEGRITY[ctx.label]) return mis('integrity_sid_differs_from_label')
+    if (!FORMATS.sessionId(rec.integrity?.sessionId)) return unk('session_stamp_unusable')
+    if (o.sessionId !== rec.integrity.sessionId) return mis('session_differs_from_file')
     if (o.elevationType !== rec.integrity.elevationType) return mis('elevation_type_differs_from_file')
     return ok({ integritySid: o.integritySid, elevationType: o.elevationType })
   },
@@ -476,9 +478,12 @@ const DERIVATIONS = {
     if (o.integritySid !== INTEGRITY[ctx.label]) return mis('integrity_sid_differs_from_label')
     if (!ctx.manifest) return unk('no_manifest')
     if (o.integritySid !== ctx.manifest.integritySid) return mis('integrity_sid_differs_from_manifest')
+    if (!FORMATS.sessionId(rec.integrity?.sessionId)) return unk('session_stamp_unusable')
+    if (o.sessionId !== rec.integrity.sessionId) return mis('session_differs_from_file')
     if (o.elevationType !== rec.integrity.elevationType) return mis('elevation_type_differs_from_file')
     const before = ctx.preflightByStep.get('token.self')
     if (unmeasuredReason(before, 'preflight', null)) return unk('preflight_token_unusable')
+    if (o.sessionId !== before.observed.sessionId) return mis('session_differs_from_preflight')
     if (o.elevationType !== before.observed.elevationType) return mis('elevation_type_differs_from_preflight')
     if (o.userSid !== before.observed.userSid) return mis('user_sid_differs_from_preflight')
     return ok({ integritySid: o.integritySid, elevationType: o.elevationType })
@@ -548,6 +553,8 @@ const DERIVATIONS = {
     if (o.integritySid !== first.integritySid) return mis('integrity_sid_changed')
     if (!FORMATS.elevationType(first.elevationType)) return unk('baseline_elevation_type_unusable')
     if (o.elevationType !== first.elevationType) return mis('elevation_type_changed')
+    if (!FORMATS.sessionId(first.sessionId)) return unk('baseline_session_unusable')
+    if (o.sessionId !== first.sessionId) return mis('target_session_changed')
     if (!ctx.manifest) return unk('no_manifest')
     if (windowsPathRelation(o.image, ctx.manifest.binaryPath) !== 'same') return mis('image_differs_from_manifest_binary')
     return ok(o.createFiletime)
@@ -571,6 +578,8 @@ const DERIVATIONS = {
     if (o.integritySid !== first.integritySid) return mis('integrity_sid_changed')
     if (!FORMATS.elevationType(first.elevationType)) return unk('baseline_elevation_type_unusable')
     if (o.elevationType !== first.elevationType) return mis('elevation_type_changed')
+    if (!FORMATS.sessionId(first.sessionId)) return unk('baseline_session_unusable')
+    if (o.sessionId !== first.sessionId) return mis('target_session_changed')
     return ok(o.createFiletime)
   },
   threadStable(rec, sample, ctx) {
@@ -648,6 +657,7 @@ export function validateObserverFile(records, mode, problems = [], samples = nul
   const sids = new Set()
   const labels = new Set()
   const elevations = new Set()
+  const sessions = new Set()
   const seen = new Set()
   const order = new Map()
   const sampleSeq = new Map()
@@ -671,6 +681,9 @@ export function validateObserverFile(records, mode, problems = [], samples = nul
     const elevation = r.integrity?.elevationType
     if (!FORMATS.elevationType(elevation)) out.problems.push(`elevation_type_unusable:${r.step}`)
     elevations.add(elevation)
+    const session = r.integrity?.sessionId
+    if (!FORMATS.sessionId(session)) out.problems.push(`session_unusable:${r.step}`)
+    else sessions.add(session)
     const key = `${r.step}#${sample ?? ''}`
     if (seen.has(key)) out.problems.push(`duplicate:${key}`)
     seen.add(key)
@@ -678,6 +691,7 @@ export function validateObserverFile(records, mode, problems = [], samples = nul
     order.set(`last:${r.step}`, index)
   })
   if (elevations.size > 1) out.problems.push('mixed_elevation_type')
+  if (sessions.size > 1) out.problems.push('mixed_session')
   // Per-sample steps must appear once per sample, in increasing sample order.
   if (validSampleCount(samples)) {
     for (const step of sampled) {
@@ -985,14 +999,17 @@ export function fixtureSummary({ lab, meta, expectedLabel }) {
   // evidence can never be a successful gate. This is unconditional.
   problems.push('fixture_producer_unbound')
   const mv = validateObserverFile(meta.records, 'fixture-meta', [])
-  // fixture-meta uses a mode not covered by knownSteps, so its own step checks
-  // are advisory; keep only the integrity and harness facts.
+  problems.push(...mv.problems.map((p) => `meta:${p}`))
+  const tokens = meta.records.filter((r) => r.step === 'token.self')
+  if (tokens.length !== 1 || tokens[0].observed?.ok !== true || tokens[0].observed.tokenOpened !== true ||
+    !FORMATS.sessionId(tokens[0].observed.sessionId) ||
+    tokens[0].observed.sessionId !== tokens[0].integrity?.sessionId) problems.push('meta:token_session_unusable')
   const host = lab.records.filter((r) => r.scenario === 'environment' && r.step === 'host')
   let labSid = null
   if (host.length !== 1) problems.push('lab:host_record_count')
   else labSid = sidFromWhoamiLine(host[0].observed?.integrity)
   if (labSid === null) problems.push('lab:integrity_unparsed')
-  const metaSid = mv.sid ?? (meta.records.find((r) => r.step === 'token.self')?.integrity?.sid ?? null)
+  const metaSid = mv.sid
   if (labSid !== null && metaSid !== null && labSid !== metaSid) problems.push('lab_meta_integrity_differs')
   const label = labSid !== null && labSid === metaSid ? integrityFromSid(labSid) : null
   if (label !== 'medium' && label !== 'high') problems.push('fixture_integrity_unresolved')

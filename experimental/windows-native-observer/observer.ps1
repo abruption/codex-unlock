@@ -495,6 +495,10 @@ try {
     if ($SelfTok.ok -ne $true -or $SelfTok.tokenOpened -ne $true -or -not $SelfTok.integritySid -or -not $SelfTok.userSid) {
         Refuse 'own token integrity could not be measured'
     }
+    if (($SelfTok.sessionId -isnot [int] -and $SelfTok.sessionId -isnot [long]) -or
+        $SelfTok.sessionId -lt 0 -or $SelfTok.sessionId -gt [int]::MaxValue) {
+        Stop-Unknown 'own token session could not be measured'
+    }
     $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
     if ("$UserSid" -ne $SelfTok.userSid) { Stop-Unknown 'the measured token user SID differs from the current identity' }
 } catch {

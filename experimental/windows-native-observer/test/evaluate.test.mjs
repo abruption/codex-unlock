@@ -91,7 +91,7 @@ function rec(mode, step, label, observed, sample = null) {
   // Default synthetic type 1 at either integrity level. A label must never
   // imply Full/Limited elevation: dedicated tests vary measured enum values.
   if (observed && ['token.self', 'process.identity', 'process.sample', 'process.identity_after'].includes(step)) {
-    observed = { elevationType: 1, ...observed }
+    observed = { elevationType: 1, sessionId: 1, ...observed }
   }
   return {
     schema: SCHEMA, mode, step, sample,
@@ -829,7 +829,7 @@ function labRun(label, overrides = {}, extra = []) {
   ]
   for (const [id2, patch] of Object.entries(overrides)) Object.assign(records.find((r) => `${r.scenario}/${r.step}` === id2), patch)
   const meta = [
-    rec('fixture-meta', 'token.self', label, { ok: true, integritySid: INTEGRITY[label], integrityMatchesLabel: true }),
+    rec('fixture-meta', 'token.self', label, { ok: true, tokenOpened: true, integritySid: INTEGRITY[label], integrityMatchesLabel: true }),
     rec('fixture-meta', 'fixture.harness', label, { ok: true, complete: true, files: { 'lab.ps1': '3'.repeat(64) }, sourceCommit: COMMIT }),
   ]
   return { lab: { records, problems: [] }, meta: { records: meta, problems: [] } }
@@ -1162,6 +1162,69 @@ test('W6 comparison completion does not turn W7-only failures into success', () 
   assert.equal(paired.status, 'compared')
   assert.equal(paired.safeToUnlock, false)
   assert.ok(!paired.rows.some((r) => r.id === 'OB-range-beyond-fsext'))
+})
+
+test('W6 validates every session stamp and measures target and observer sessions separately', () => {
+  for (const value of [undefined, null, -1, 0x80000000, 1.5, '0', true]) {
+    const run = idealRun('medium')
+    run.observe.records[0].integrity.sessionId = value
+    const summary = evaluate(run)
+    assert.ok(summary.problems.some((p) => p.startsWith('observe:session_unusable:')))
+    assert.equal(pairSummaries(summary, evaluate(idealRun('high'))).status, 'unknown')
+    for (const [mode, step, id2] of [
+      ['preflight', 'token.self', 'PF-token'], ['observe', 'token.self', 'OB-token'],
+      ['observe', 'process.identity', 'OB-process-token'], ['observe', 'process.sample', 'OB-process-sample'],
+      ['observe', 'process.identity_after', 'OB-process-after'],
+    ]) {
+      const bad = idealRun('medium')
+      find(bad[mode].records, step, step === 'process.sample' ? 1 : null).observed.sessionId = value
+      assert.equal(row(evaluate(bad), id2).verdict, 'unknown', `${mode}:${step}:${value}`)
+    }
+  }
+  const mixed = idealRun('medium')
+  mixed.preflight.records[0].integrity.sessionId = 2
+  assert.ok(evaluate(mixed).problems.includes('preflight:mixed_session'))
+  const summaries = [['medium', 0x7fffffff], ['high', 0]].map(([label, value]) => {
+    const run = idealRun(label)
+    for (const file of [run.preflight, run.observe]) {
+      for (const r of file.records) {
+        r.integrity.sessionId = value
+        if (r.step === 'token.self') r.observed.sessionId = value
+      }
+    }
+    return evaluate(run, { expectedLabel: label })
+  })
+  assert.equal(pairSummaries(...summaries).status, 'compared')
+  for (const summary of summaries) {
+    assert.deepEqual(row(summary, 'PF-token').values, [{ elevationType: 1 }])
+  }
+})
+
+test('W6 session changes cannot qualify a self token, target sample or fixture comparison', () => {
+  for (const [mode, id2] of [['preflight', 'PF-token'], ['observe', 'OB-token']]) {
+    const run = idealRun('medium')
+    find(run[mode].records, 'token.self').observed.sessionId = 2
+    assert.ok(row(evaluate(run), id2).reasons.includes('session_differs_from_file'))
+  }
+  const drift = idealRun('medium')
+  for (const r of drift.observe.records) {
+    r.integrity.sessionId = 2
+    if (r.step === 'token.self') r.observed.sessionId = 2
+  }
+  assert.ok(row(evaluate(drift), 'OB-token').reasons.includes('session_differs_from_preflight'))
+  for (const [step, id2] of [['process.sample', 'OB-process-sample'], ['process.identity_after', 'OB-process-after']]) {
+    const changed = idealRun('medium')
+    find(changed.observe.records, step, step === 'process.sample' ? 1 : null).observed.sessionId = 2
+    const reason = step === 'process.sample' ? 'target_session_changed#1' : 'target_session_changed'
+    assert.ok(row(evaluate(changed), id2).reasons.includes(reason))
+  }
+  const mixed = labRun('medium')
+  mixed.meta.records[0].integrity.sessionId = 3
+  const summary = fixtureSummary(mixed)
+  assert.ok(summary.problems.includes('meta:mixed_session'))
+  assert.ok(summary.problems.includes('meta:token_session_unusable'))
+  assert.ok(summary.problems.includes('fixture_producer_unbound'))
+  assert.ok(summary.rows.every((r) => r.verdict === 'unknown'))
 })
 
 test('missing or unusable measured elevation can never complete W6 comparison', () => {

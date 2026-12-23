@@ -558,6 +558,14 @@ Every self/target token requires measured `elevationType` enum 1, 2 or 3. Missin
 queries and null values are unknown; Full/Limited status is never inferred from
 a Medium/High label.
 
+Each observer file must have one valid token session ID across its record
+stamps. Session zero is valid. The measured self token must agree with the
+stamp and with its paired preflight. The target has its own independently
+stable session from the first identity through the final sample. The Medium
+and High runs can use different sessions. Session numbers are checked within
+each run and omitted from the comparison values. Fixture metadata remains
+unbound even when these checks pass.
+
 Every record's advisory `expect` must exactly equal the canonical key/value
 union for that mode and step, even for derived or recorded rows. This includes
 all raw hypotheses of a shared step plus the closed legacy derived expectation
