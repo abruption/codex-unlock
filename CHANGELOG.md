@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.1](https://github.com/abruption/codex-unlock/compare/v0.6.0...v0.6.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **process:** correlate renamed lock directories by file identity ([#225](https://github.com/abruption/codex-unlock/issues/225)) ([3e971ae](https://github.com/abruption/codex-unlock/commit/3e971ae1aefd86a94141f3940c499da07f9e41ae))
+* **process:** distinguish standalone --no-daemon from service modes on macOS ([#233](https://github.com/abruption/codex-unlock/issues/233)) ([095f8bf](https://github.com/abruption/codex-unlock/commit/095f8bff6daee11e5a09492a6b042866acae5916))
+* **process:** refuse MCP server owners before unlock ([#222](https://github.com/abruption/codex-unlock/issues/222)) ([e1334be](https://github.com/abruption/codex-unlock/commit/e1334bef5c254169273fcc15ea03ad6dd4db74e2))
+* **process:** use numeric lsof output and distinguish failed lock lookups ([#223](https://github.com/abruption/codex-unlock/issues/223)) ([b6cd026](https://github.com/abruption/codex-unlock/commit/b6cd026a2316d1edd26aa0e9fbf084caba4b2a83))
+
 ## [0.6.0](https://github.com/abruption/codex-unlock/compare/v0.5.0...v0.6.0) (2026-12-08)
 
 
