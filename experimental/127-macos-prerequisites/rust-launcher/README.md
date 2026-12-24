@@ -81,10 +81,10 @@ Local preparation: Python AST checks and the initial four focused expectation te
 Those tests reject missing fields, failed scans, unexpected openers, and wrong
 probe/role results. **Rust compilation and the four runtime rows were not run
 locally** because rustc/cargo were absent from PATH and the checked conventional
-installation locations. There is no runtime success claim until the pinned
-compiler and nominal experiment run in CI. No toolchain was installed locally.
-The workflow explicitly selects Rust 1.90.0 and 1.95.0 on both macOS runner
-architectures; its logs identify the actual compiler. The report's
+installation locations. That local preparation did not include a toolchain
+installation. Follow the
+[local macOS procedure](../../../docs/macos-local-validation.md#recovery-prerequisites-and-fileport-visibility)
+to compile and run with Rust 1.90.0 and 1.95.0. The report's
 `minimum_rust` is the crate requirement, not a measured compiler version.
 Additional regressions check that a missing binary produces a nonzero
 result with a structured failure report, and that missing measurements or

@@ -152,9 +152,9 @@ alone cannot establish `NODE_PATH` removal. A separate test simulates PATH
 precedence for two prefixes. Actual manager operations remain unverified.
 
 On supported Node 24 releases the POSIX test suite stages the checkout build,
-its local native addon and `nan` under a temporary prefix. The existing
-four-platform CI matrix is configured to exercise the wrapper and the full
-native inspection. Check each run for the actual outcome. This checks
+its local native addon and `nan` under a temporary prefix. Linux CI and the
+[local macOS suite](macos-local-validation.md#supported-npm-cli) exercise the
+wrapper and full native inspection. Check each run for the actual outcome. This checks
 integration of the staged tree. Run `npm test` to build `dist` first. As in
 the other real-owner controls, incomplete system `lsof` evidence fails
 this test. Registry and brew installations require their own qualification runs.
@@ -181,14 +181,14 @@ the smoke script. Pass the pinned fixture path with
 
 ## Qualification matrix and release gates
 
-Use the existing POSIX matrix's explicit runner labels. A future tap workflow
-`.github/workflows/tests.yml` must run the actual formula gates on all four rows;
-this document does not create that workflow or claim runners are provisioned.
-The [GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-documents these labels. Runner labels establish OS/architecture, not a working
-Homebrew toolchain or bottle availability.
+The following is the proposed qualification matrix for a separate Homebrew
+tap. It does not schedule jobs in this repository. A future tap workflow
+`.github/workflows/tests.yml` must exercise the actual formula gates on all
+four rows. This document does not create that workflow or claim runners are
+provisioned. Provision and verify the selected Homebrew toolchain and check
+bottle availability before claiming qualification.
 
-| OS | Architecture | Runner | Required Homebrew evidence |
+| OS | Architecture | Proposed tap runner | Required Homebrew evidence |
 |---|---|---|---|
 | macOS 15 | arm64 | `macos-15` | Explicit Node 24, system lsof, installed native smoke |
 | macOS 15 | x64 | `macos-15-intel` | Same, plus Node 24 source-build qualification if no bottle |

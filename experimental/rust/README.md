@@ -49,8 +49,10 @@ its directory, or an unconfirmed child exit, can leave disposable files in the
 scratch parent. Failure cleanup deliberately avoids guessing paths or deleting
 unknown entries; inspect any remaining lab directory before removing it.
 
-`Rust experiment` CI uses the `ubuntu-24.04`, `macos-15`, and `windows-2022`
-runner labels with the pinned toolchain. Passing these jobs is evidence for
+`Rust experiment` CI uses the `ubuntu-24.04` and `windows-2022`
+runner labels with the pinned toolchain. See the
+[macOS local Rust lab](../../docs/macos-local-validation.md#rust-lock-lab).
+Passing these jobs is evidence for
 these synthetic fixtures only, not support for native Windows Codex, every
 Windows filesystem, network shares, WSL interoperation, or Windows arm64.
 
@@ -80,11 +82,11 @@ Initialization or cleanup errors can leave disposable scratch or obscure the
 original error; cleanup is best effort after confirmed exit, not guaranteed
 recovery. The harness sends no process signals. The lab-only
 `__interop-fixture` command accepts a scratch parent, not an existing lock path.
-The experiment workflow runs this comparison on macOS and Linux. Windows
-retains the Rust-to-Rust fixture test only.
+The experiment workflow runs this comparison on Linux. Run the same
+comparison locally on macOS. Windows retains the Rust-to-Rust fixture test.
 
 This establishes primitive interoperability with the current TypeScript
-adapter on those CI hosts. It does not establish actual Codex process ownership,
+adapter on those test hosts. It does not establish actual Codex process ownership,
 Windows Codex lock-range/share-mode compatibility, or safe recovery. Upstream
 Codex protocol compatibility and the remaining decision gates below stay open.
 

@@ -207,7 +207,7 @@ do not approve option (b) or settle the residual risk described in section 3.
 | Area | Item | Status | Narrow fixture or test plan | Needed before |
 | --- | --- | --- | --- | --- |
 | Inherited FD | fork without exec, both alive | Measured (section 5) | — | — |
-| Inherited FD | exec of inheritable FD; `O_CLOEXEC` across exec | Measured with Python's launcher (section 5); [Rust fixture](../experimental/127-macos-prerequisites/rust-launcher/README.md) tracks Rust 1.90/1.95 through a dedicated CI matrix | Check the workflow/PR evidence for the exact revision; fixture execution does not audit all actual Codex launch paths | (b) |
+| Inherited FD | exec of inheritable FD; `O_CLOEXEC` across exec | Measured with Python's launcher (section 5); [Rust fixture](../experimental/127-macos-prerequisites/rust-launcher/README.md) tracks Rust 1.90/1.95 | Check the historical workflow or [local evidence](macos-local-validation.md#recovery-prerequisites-and-fileport-visibility) for the exact revision; fixture execution does not audit all actual Codex launch paths | (b) |
 | Inherited FD | `SCM_RIGHTS` passing to a sibling process | Measured (section 5) | — | — |
 | Inherited FD | Mach fileport passing | Measured in the visibility lab, including a message in flight. Product parser unverified | Verify that `fp.` and a held probe without a visible numeric FD yield `unknown` before (b) | (b) |
 | Inherited FD | Shared description with a second sharer hidden | OS behavior measured with modelled omission after `SCM_RIGHTS` or fork. Product path unverified | Check whether the current product can select a wrong target or report `safeToUnlock: true` despite a hidden reference. Before (b), require refusal. The observed incomplete release is distinct from a former nonholding opener | (b) |
@@ -222,7 +222,7 @@ do not approve option (b) or settle the residual risk described in section 3.
 | Filesystem | APFS | Measured | — | — |
 | Filesystem | HFS+, ExFAT, MS-DOS local volumes | Not covered | `hdiutil create -fs <fs>` image in the scratch root, attached with `-nobrowse -mountpoint` under the scratch; needs approval because it changes the mount table | (b) |
 | Filesystem | SMB/NFS/AFP and FUSE (macFUSE, rclone) | Not covered | Network/FUSE flock may be local-only or emulated. Plan: report these as unsupported for unlock unless measured; detect by `statfs` type | (c) decision input |
-| OS version | macOS 15 CI (kernel 24.x) sticky-bit behavior | Not covered (only foreign-UID visibility measured there); the new launcher/exec workflow does not test sticky former-holder behavior | Run `experimental/127-macos-contract/inherit.py` and #139 M2 in a research-only CI job on `macos-15` and `macos-15-intel` | (b) |
+| OS version | macOS 15 (kernel 24.x) sticky-bit behavior | Sticky former-holder behavior remains unverified; neither foreign-UID visibility nor launcher/exec evidence covers it | Run `experimental/127-macos-contract/inherit.py` and #139 M2 locally on each architecture that is being qualified | (b) |
 
 ## 5. Synthetic validation (#127 fixtures)
 
